@@ -1,14 +1,15 @@
 ﻿using System.Text.RegularExpressions;
+using AttendanceApi.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace AttendanceApi.Data
 {
-    ppublic class AttendanceDbContext : DbContext
+    public class AttendanceDbContext : DbContext
     {
         public AttendanceDbContext(DbContextOptions<AttendanceDbContext> options)
             : base(options) { }
 
-        public DbSet<Group> Groups => Set<Group>();
+        public DbSet<Models.Group> Groups => Set<Models.Group>();
         public DbSet<Discipline> Disciplines => Set<Discipline>();
         public DbSet<Teacher> Teachers => Set<Teacher>();
         public DbSet<TeacherDiscipline> TeacherDisciplines => Set<TeacherDiscipline>();
@@ -20,7 +21,7 @@ namespace AttendanceApi.Data
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            modelBuilder.Entity<Group>().ToTable("Groups");
+            modelBuilder.Entity<Models.Group>().ToTable("Groups");
             modelBuilder.Entity<Discipline>().ToTable("Disciplines");
             modelBuilder.Entity<Teacher>().ToTable("Teachers");
             modelBuilder.Entity<TeacherDiscipline>().ToTable("TeacherDisciplines");
