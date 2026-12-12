@@ -9,6 +9,7 @@
         public DateTime? CheckInTime { get; set; }
         public bool IsRecovered { get; set; }
         public DateTime LastUpdated { get; set; } = DateTime.Now;
+        public int? ExcuseStatus { get; set; }
 
         public StudentDevice? StudentDevice { get; set; }
     }
