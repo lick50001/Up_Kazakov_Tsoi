@@ -5,5 +5,5 @@
     public record StartLessonRequest(int IdLesson, List<int> StudentIds);
     public record RecoverStudentRequest(int IdLesson, int IdStudent);
     public record ScanQrRequest(string Token, int IdStudent, string DeviceId);
-    public record AbsenceDto(int IdLesson, int IdStudent, DateTime MissedAt);
+    public record AbsenceDto(int IdLesson, int IdStudent);
 }

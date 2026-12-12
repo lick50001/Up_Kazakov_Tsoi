@@ -84,15 +84,22 @@ public class AttendanceController : ControllerBase
     }
 
     [HttpGet("absences")]
-    public async Task<ActionResult<List<AbsenceDto>>> GetAbsences([FromQuery] int? idLesson)
+    public async Task<ActionResult<List<AbsenceDto>>> GetAbsences([FromQuery] int? idLesson, [FromQuery] DateTime? date)
     {
         var query = _db.AttendanceRecords.Where(r => r.Status == "Absent");
 
         if (idLesson.HasValue)
             query = query.Where(r => r.IdLesson == idLesson.Value);
 
+        if (date.HasValue)
+        {
+            var start = date.Value.Date;
+            var end = start.AddDays(1);
+            query = query.Where(r => r.LastUpdated >= start && r.LastUpdated < end);
+        }
+
         var result = await query
-            .Select(r => new AbsenceDto(r.IdLesson, r.IdStudent, r.LastUpdated))
+            .Select(r => new AbsenceDto(r.IdLesson, r.IdStudent))
             .ToListAsync();
 
         return Ok(result);
