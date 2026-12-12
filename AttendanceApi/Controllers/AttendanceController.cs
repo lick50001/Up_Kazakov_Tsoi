@@ -129,4 +129,29 @@ public class AttendanceController : ControllerBase
 
         return Ok(result);
     }
+
+    /// <summary>
+    /// Устанавливает статус объяснительной для студента на конкретной паре.
+    /// </summary>
+    /// <param name="req">Id пары, Id студента и статус null - нет объяснительной, 0 - неуважиельная причина, 1 - уважиельная причин </param>
+    /// <response code="200">Статус обновлен.</response>
+    /// <response code="400">Некоректное значение(допустимо только null, 0 или 1).</response>
+    /// <response code="404">Запись посещаемости для студента и пары не найдена.</response>
+    [HttpPatch("excuse-status")]
+    public async Task<IActionResult> UpdateExcuseStatus(UpdateExcuseStatusRequest req)
+    {
+        if (req.ExcuseStatus is not (null or 0 or 1))
+            return BadRequest("ExcuseStatus должен быть null, 0 или 1");
+
+        var record = await _db.AttendanceRecords
+            .FirstOrDefaultAsync(r => r.IdLesson == req.IdLesson && r.IdStudent == req.IdStudent);
+
+        if (record == null)
+            return NotFound("Запись посещаемости не найдена");
+
+        record.ExcuseStatus = req.ExcuseStatus;
+
+        await _db.SaveChangesAsync();
+        return Ok(record);
+    }
 }
