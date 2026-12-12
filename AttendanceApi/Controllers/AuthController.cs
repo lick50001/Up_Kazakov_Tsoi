@@ -6,6 +6,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AttendanceApi.Controllers;
 
+/// <summary>
+/// Авторизация преподавателей и привязка мобильных устройств студентов
+/// </summary>
 [ApiController]
 [Route("api/[controller]")]
 public class AuthController : ControllerBase
@@ -14,6 +17,13 @@ public class AuthController : ControllerBase
 
     public AuthController(AttendanceDbContext db) => _db = db;
 
+    /// <summary>
+    /// Вход преподавателя в систему по логину и паролю
+    /// </summary>
+    /// <param name="req">Логин и пароль</param>
+    /// <responce code="200">Успешная авторизация</responce>
+    /// <responce code="401">Неверный логин или пароль</responce>
+    /// <returns></returns>
     [HttpPost("teacher/login")]
     public async Task<IActionResult> TeacherLogin(TeacherLoginRequest req)
     {
@@ -23,7 +33,13 @@ public class AuthController : ControllerBase
 
         return Ok(new { teacher.IdTeacher, Message = "Вход выполнен" });
     }
-
+    /// <summary>
+    /// Привязывает уникальный DeviceId к студенту для защиты от отметки с чужого телефона.
+    /// </summary>
+    /// <param name="req">ID студента и идентификатор устройства.</param>
+    /// <response code="200">Устройство успешно привязано или уже привязано к этому студенту.</response>
+    /// <response code="403">К этому студенту уже привязано другое устройство.</response>
+    /// <response code="409">Это устройство уже занято другим студентом.</response>
     [HttpPost("student/bind-device")]
     public async Task<IActionResult> BindDevice(BindDeviceRequest req)
     {

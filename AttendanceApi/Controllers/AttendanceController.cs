@@ -6,6 +6,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AttendanceApi.Controllers;
 
+/// <summary>
+/// Управление парами, журналом посещаемости, ручным восстановлением и выгрузкой пропусков.
+/// </summary>
 [ApiController]
 [Route("api/[controller]")]
 public class AttendanceController : ControllerBase
@@ -14,6 +17,11 @@ public class AttendanceController : ControllerBase
 
     public AttendanceController(AttendanceDbContext db) => _db = db;
 
+    /// <summary>
+    /// Запускает пару: создаёт записи со статусом Absent для всех студентов и генерирует стартовый QR-код на 10 минут.
+    /// </summary>
+    /// <param name="req">ID пары и список ID студентов на ней.</param>
+    /// <response code="200">Пара запущена, возвращён стартовый QR-токен и время его истечения.</response>
     [HttpPost("start")]
     public async Task<IActionResult> StartLesson(StartLessonRequest req)
     {
@@ -56,6 +64,11 @@ public class AttendanceController : ControllerBase
         return Ok(new { req.IdLesson, token.Token, token.ExpiresAt });
     }
 
+    /// <summary>
+    /// Возвращает журнал посещаемости по конкретной паре.
+    /// </summary>
+    /// <param name="idLesson">ID пары.</param>
+    /// <response code="200">Список записей посещаемости, отсортированный по ID студента.</response>
     [HttpGet("lesson/{idLesson:int}")]
     public async Task<IActionResult> GetLessonAttendance(int idLesson)
     {
@@ -67,6 +80,12 @@ public class AttendanceController : ControllerBase
         return Ok(records);
     }
 
+    /// <summary>
+    /// Ручная отметка студента преподавателем. Устанавливает Present и флаг IsRecovered.
+    /// </summary>
+    /// <param name="req">ID пары и ID студента.</param>
+    /// <response code="200">Статус студента обновлён на Present.</response>
+    /// <response code="404">Студент не найден в списке этой пары.</response>
     [HttpPost("recover")]
     public async Task<IActionResult> RecoverStudent(RecoverStudentRequest req)
     {
@@ -83,6 +102,12 @@ public class AttendanceController : ControllerBase
         return Ok(record);
     }
 
+    /// <summary>
+    /// Выгружает список пропусков (Status = Absent) для системы объяснительных. Возвращает только ID пары и ID студента.
+    /// </summary>
+    /// <param name="idLesson">Необязательный фильтр по ID пары.</param>
+    /// <param name="date">Необязательный фильтр по дате (формат YYYY-MM-DD).</param>
+    /// <response code="200">Список пар (IdLesson, IdStudent) с пропусками.</response>
     [HttpGet("absences")]
     public async Task<ActionResult<List<AbsenceDto>>> GetAbsences([FromQuery] int? idLesson, [FromQuery] DateTime? date)
     {

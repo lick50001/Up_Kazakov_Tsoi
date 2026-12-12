@@ -6,6 +6,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AttendanceApi.Controllers;
 
+/// <summary>
+/// Сканирование QR-кодов студентами и генерация выборочных проверок присутствия.
+/// </summary>
 [ApiController]
 [Route("api/[controller]")]
 public class QrController : ControllerBase
@@ -14,6 +17,14 @@ public class QrController : ControllerBase
 
     public QrController(AttendanceDbContext db) => _db = db;
 
+    /// <summary>
+    /// Принимает отсканированный студентом QR-токен, проверяет срок действия, DeviceId и отмечает присутствие.
+    /// </summary>
+    /// <param name="req">Токен из QR-кода, ID студента и DeviceId устройства.</param>
+    /// <response code="200">Отметка принята, статус обновлён на Present.</response>
+    /// <response code="400">Срок действия QR-кода истёк или одноразовый код уже использован.</response>
+    /// <response code="403">Чужой QR-код, неверный DeviceId или студент не числится на паре.</response>
+    /// <response code="404">QR-код не найден.</response>
     [HttpPost("scan")]
     public async Task<IActionResult> Scan(ScanQrRequest req)
     {
@@ -44,6 +55,12 @@ public class QrController : ControllerBase
         return Ok(new { Message = "Отметка принята", record.Status, record.CheckInTime });
     }
 
+    /// <summary>
+    /// Выбирает случайного присутствующего студента на паре и создаёт для него персональный QR-код на 30 секунд.
+    /// </summary>
+    /// <param name="idLesson">ID пары.</param>
+    /// <response code="200">Персональный QR-токен сгенерирован.</response>
+    /// <response code="400">На паре нет ни одного присутствующего студента.</response>
     [HttpPost("random-check/{idLesson:int}")]
     public async Task<IActionResult> CreateRandomCheck(int idLesson)
     {

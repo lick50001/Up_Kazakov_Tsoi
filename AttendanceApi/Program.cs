@@ -3,14 +3,20 @@ using AttendanceApi.Services;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
+var teachersUrl = builder.Configuration["ExternalApis:TeachersUrl"]!;
 
 builder.Services.AddControllers();
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(options =>
+{
+    var xmlFile = $"{System.Reflection.Assembly.GetExecutingAssembly().GetName().Name}.xml";
+    var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
+    options.IncludeXmlComments(xmlPath, includeControllerXmlComments: true);
+});
 builder.Services.AddHttpClient("TeachersApi", client =>
 {
-    client.BaseAddress = new Uri("https://localhost:7150/");
+    client.BaseAddress = new Uri(teachersUrl);
     client.Timeout = TimeSpan.FromSeconds(5);
 })
 .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler

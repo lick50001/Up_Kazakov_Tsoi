@@ -4,6 +4,9 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace AttendanceApi.Controllers;
 
+/// <summary>
+/// Получение данных о действующих преподавателях из внешнего сервиса найма.
+/// </summary>
 [ApiController]
 [Route("api/[controller]")]
 public class TeachersController : ControllerBase
@@ -15,6 +18,12 @@ public class TeachersController : ControllerBase
         _teachersService = teachersService;
     }
 
+    /// <summary>
+    /// Возвращает список всех действующих сотрудников из сервиса найма.
+    /// </summary>
+    /// <param name="onlyTeachers">Если true — оставляет только сотрудников с должностью «преподаватель».</param>
+    /// <response code="200">Список преподавателей.</response>
+    /// <response code="503">Внешний сервис найма недоступен.</response>
     [HttpGet]
     public async Task<IActionResult> GetAll([FromQuery] bool onlyTeachers = false)
     {
@@ -29,6 +38,13 @@ public class TeachersController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// Возвращает данные одного преподавателя по его employeeId из сервиса найма.
+    /// </summary>
+    /// <param name="id">Идентификатор сотрудника (employeeId).</param>
+    /// <response code="200">Данные преподавателя.</response>
+    /// <response code="404">Преподаватель с таким ID не найден.</response>
+    /// <response code="503">Внешний сервис найма недоступен.</response>
     [HttpGet("{id:long}")]
     public async Task<IActionResult> GetById(long id)
     {
