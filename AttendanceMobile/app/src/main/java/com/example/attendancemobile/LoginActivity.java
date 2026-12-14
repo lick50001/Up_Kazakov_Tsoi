@@ -17,7 +17,7 @@ public class LoginActivity extends AppCompatActivity {
     private Button loginButton;
     private SessionManager session;
 
-    @id86240433 (@Override)
+  @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
