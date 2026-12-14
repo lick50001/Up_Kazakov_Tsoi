@@ -22,32 +22,17 @@ public class SettingsActivity extends AppCompatActivity {
         TextView studentNameTextView = findViewById(R.id.studentNameTextView);
         deviceIdTextView = findViewById(R.id.deviceIdTextView);
         Button backButton = findViewById(R.id.backButton);
-        Button resetDeviceButton = findViewById(R.id.resetDeviceButton);
         Button switchAccountButton = findViewById(R.id.switchAccountButton);
 
         studentNameTextView.setText(session.getStudentName());
         updateDeviceIdLabel();
 
         backButton.setOnClickListener(v -> finish());
-        resetDeviceButton.setOnClickListener(v -> confirmResetDevice());
         switchAccountButton.setOnClickListener(v -> switchAccount());
     }
 
     private void updateDeviceIdLabel() {
         deviceIdTextView.setText("ID устройства: " + session.getDeviceId());
-    }
-
-    private void confirmResetDevice() {
-        new AlertDialog.Builder(this)
-                .setTitle("Сброс ID устройства")
-                .setMessage("Сгенерировать новый идентификатор устройства?")
-                .setPositiveButton("Сбросить", (dialog, which) -> {
-                    session.resetDeviceId();
-                    updateDeviceIdLabel();
-                    Toast.makeText(this, "ID устройства обновлён", Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton("Отмена", null)
-                .show();
     }
 
     private void switchAccount() {

@@ -76,19 +76,6 @@
         android:padding="18dp">
 
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/resetDeviceButton"
-            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginBottom="10dp"
-            android:text="Сбросить ID устройства"
-            android:textAllCaps="false"
-            android:textColor="#374151"
-            android:textSize="14sp"
-            app:cornerRadius="8dp"
-            app:strokeColor="#D1D5DB" />
-
-        <com.google.android.material.button.MaterialButton
             android:id="@+id/switchAccountButton"
             style="@style/Widget.MaterialComponents.Button.OutlinedButton"
             android:layout_width="match_parent"
