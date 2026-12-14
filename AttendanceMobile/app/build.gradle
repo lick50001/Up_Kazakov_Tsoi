@@ -4,12 +4,12 @@ plugins {
 
 android {
     namespace 'com.example.attendancemobile'
-    compileSdk 36
+    compileSdk 35
 
     defaultConfig {
         applicationId "com.example.attendancemobile"
         minSdk 36
-        targetSdk 36
+        targetSdk 35
         versionCode 1
         versionName "1.0"
 
@@ -34,7 +34,7 @@ dependencies {
 
     implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
 
-    implementation 'com.squareup.okhhtp3:okhhtp:4.12.0'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
 
     implementation libs.appcompat
     implementation libs.material
@@ -43,4 +43,12 @@ dependencies {
     testImplementation libs.junit
     androidTestImplementation libs.ext.junit
     androidTestImplementation libs.espresso.core
+}
+
+configurations .all {
+    resolutionStrategy {
+        force 'androidx.core:core:1.15.0'
+        force 'androidx.core:core-ktx:1.15.0'
+        force 'androidx.activity:activity:1.9.3'
+    }
 }
