@@ -1,6 +1,0 @@
-@AttendanceApi_HostAddress = http://localhost:5116
-
-GET {{AttendanceApi_HostAddress}}/weatherforecast/
-Accept: application/json
-
-###
