@@ -23,6 +23,9 @@ namespace AttendanceDesktop
         public MainWindow()
         {
             InitializeComponent();
+
+            frame.Visibility = Visibility.Visible;
+            frame.Navigate(new Pages.Login());
         }
     }
 }
