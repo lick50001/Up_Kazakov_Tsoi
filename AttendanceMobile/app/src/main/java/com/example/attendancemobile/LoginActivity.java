@@ -9,7 +9,7 @@ import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
 
 public class LoginActivity extends AppCompatActivity {
-    public static final String BASE_URL = "http://10.0.2.2:5000/";
+    public static final String BASE_URL = "https://10.0.2.2:7230/";
 
     private EditText loginEditText;
     private EditText passwordEditText;
