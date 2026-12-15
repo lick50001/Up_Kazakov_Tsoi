@@ -64,9 +64,9 @@ public class MainActivity extends AppCompatActivity {
 
         try {
             JSONObject json = new JSONObject();
-            json.put("studentId", session.getStudentId());
+            json.put("token", qrPayload.trim());
+            json.put("idStudent", session.getStudentId());
             json.put("deviceId", session.getDeviceId());
-            json.put("qrToken", qrPayload);
 
             RequestBody body = RequestBody.create(
                     json.toString(),
@@ -74,7 +74,7 @@ public class MainActivity extends AppCompatActivity {
             );
 
             Request request = new Request.Builder()
-                    .url(LoginActivity.BASE_URL + "api/attendance/mark")
+                    .url(LoginActivity.BASE_URL + "api/Qr/scan")
                     .addHeader("X-Tunnel-Skip-AntiPhishing-Page", "true")
                     .post(body)
                     .build();
@@ -97,13 +97,13 @@ public class MainActivity extends AppCompatActivity {
                             statusTextView.setText("Отметка успешно принята!");
                         } else {
                             statusTextView.setTextColor(Color.parseColor("#DC2626"));
-                            statusTextView.setText(msg.isEmpty() ? "Код недействителен или истёк." : msg);
+                            statusTextView.setText(msg.isEmpty()
+                                            ? "Код недействителен или истёк (HTTP " + response.code() + ")"
+                                            : msg);
                         }
                     });
                 }
             });
-
-
         } catch (Exception e) {
             statusTextView.setTextColor(Color.parseColor("#DC2626"));
             statusTextView.setText("Ошибка: " + e.getMessage());
