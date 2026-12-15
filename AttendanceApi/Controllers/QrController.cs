@@ -33,16 +33,16 @@ public class QrController : ControllerBase
         if (qr.ExpiresAt < DateTime.Now) return BadRequest("Срок действия QR-кода истёк");
         if (qr.TokenType != "Initial" && qr.IsUsed) return BadRequest("QR-код уже использован");
         if (qr.IdTargetStudent.HasValue && qr.IdTargetStudent != req.IdStudent)
-            return Forbid("Этот QR-код предназначен для другого студента");
+            return StatusCode(403, "Этот QR-код предназначен для другого студента");
 
         var device = await _db.StudentDevices.FindAsync(req.IdStudent);
         if (device == null || device.DeviceId != req.DeviceId)
-            return Forbid("Неверное устройство (DeviceId не совпадает)");
+            return StatusCode(403, "Неверное устройство (DeviceId не совпадает)");
 
         var record = await _db.AttendanceRecords
             .FirstOrDefaultAsync(r => r.IdLesson == qr.IdLesson && r.IdStudent == req.IdStudent);
         if (record == null)
-            return Forbid("Вы не числитесь на этой паре");
+            return StatusCode(403, "Вы не числитесь на этой паре");
 
         record.Status = "Present";
         record.CheckInTime ??= DateTime.Now;
