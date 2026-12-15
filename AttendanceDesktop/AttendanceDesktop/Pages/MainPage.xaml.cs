@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Windows;
 using System.Windows.Controls;
+using AttendanceDesktop.Context;
+using AttendanceDesktop.Models;
 
 namespace AttendanceDesktop.Pages
 {
@@ -8,30 +10,31 @@ namespace AttendanceDesktop.Pages
     {
         private QrWindow _qrWindow;
 
+        private readonly ApiContext _api = new ApiContext();
         public MainPage()
         {
             InitializeComponent();
         }
 
-        private void CreateQrButton_Click(object sender, RoutedEventArgs e)
+        private async void CreateQrButton_Click(object sender, RoutedEventArgs e)
         {
-            string group = GroupTextBox.Text.Trim();
-            string pair = (PairComboBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "1";
-
-            if (string.IsNullOrEmpty(group))
+            try
             {
-                MessageBox.Show("Укажите группу.", "Внимание", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
+                string group = GroupTextBox.Text.Trim();
+                int pair = int.Parse(((ComboBoxItem)PairComboBox.SelectedItem).Content.ToString());
+
+                QrGenerateResponse qr = await _api.GenerateQrAsync(group, pair);
+
+                if (_qrWindow == null || !_qrWindow.IsLoaded)
+                    _qrWindow = new QrWindow();
+
+                _qrWindow.UpdateQr(qr.Token);
+                _qrWindow.Show();
             }
-
-            string token = $"{group}|pair:{pair}|{Guid.NewGuid():N}";
-
-            if (_qrWindow == null || !_qrWindow.IsLoaded)
-                _qrWindow = new QrWindow();
-
-            _qrWindow.UpdateQr(token);
-            _qrWindow.Show();
-            _qrWindow.Activate();
+            catch (Exception ex)
+            {
+                MessageBox.Show("Ошибка связи с сервером: " + ex.Message, "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
 
         private void CreateAttendanceTable_Click(object sender, RoutedEventArgs e)
