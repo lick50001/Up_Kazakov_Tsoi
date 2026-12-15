@@ -39,7 +39,9 @@ namespace AttendanceDesktop.Pages
 
         private void CreateAttendanceTable_Click(object sender, RoutedEventArgs e)
         {
-
+            string group = GroupTextBox.Text.Trim();
+            WeeklyAttendanceWindow window = new WeeklyAttendanceWindow(group);
+            window.Show();
         }
     }
 }

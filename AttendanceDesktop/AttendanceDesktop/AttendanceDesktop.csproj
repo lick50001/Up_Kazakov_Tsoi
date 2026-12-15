@@ -89,6 +89,10 @@
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
+    <Page Include="Pages\WeeklyAttendanceWindow.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Models\ApiModels.cs" />
@@ -102,6 +106,9 @@
     </Compile>
     <Compile Include="Pages\QrWindow.xaml.cs">
       <DependentUpon>QrWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Pages\WeeklyAttendanceWindow.xaml.cs">
+      <DependentUpon>WeeklyAttendanceWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="Properties\AssemblyInfo.cs">
       <SubType>Code</SubType>
