@@ -69,7 +69,10 @@
       <DependentUpon>App.xaml</DependentUpon>
       <SubType>Code</SubType>
     </Compile>
+    <Compile Include="Context\ApiConfig.cs" />
     <Compile Include="Context\ApiContext.cs" />
+    <Compile Include="Context\AuthContext.cs" />
+    <Compile Include="Context\EmployeeIntegrationContext.cs" />
     <Compile Include="MainWindow.xaml.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
       <SubType>Code</SubType>
@@ -89,6 +92,8 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Models\ApiModels.cs" />
+    <Compile Include="Models\AuthModels.cs" />
+    <Compile Include="Models\EmployyDto.cs" />
     <Compile Include="Pages\Login.xaml.cs">
       <DependentUpon>Login.xaml</DependentUpon>
     </Compile>
