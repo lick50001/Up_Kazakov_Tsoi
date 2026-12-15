@@ -74,7 +74,8 @@ public class MainActivity extends AppCompatActivity {
             );
 
             Request request = new Request.Builder()
-                    .url(LoginActivity.BASE_URL + "api/attendance/scan")
+                    .url(BASE_URL + "api/attendance/mark")
+                    .addHeader("X-Tunnel-Skip-AntiPhishing-Page", "true")
                     .post(body)
                     .build();
 
