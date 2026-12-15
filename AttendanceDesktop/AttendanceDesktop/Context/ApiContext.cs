@@ -11,9 +11,12 @@ namespace AttendanceDesktop.Context
 {
     public class ApiContext
     {
-        private static readonly HttpClient _client = new HttpClient
+        private static readonly HttpClient _client = new HttpClient(new HttpClientHandler
         {
-            BaseAddress = new Uri("http://localhost:5000/")
+            ServerCertificateCustomValidationCallback = (message, cert, chain, errors) => true
+        })
+        {
+            BaseAddress = new Uri("https://localhost:7230/")
         };
 
         public static void SetToken(string token)
