@@ -20,7 +20,7 @@ namespace AttendanceDesktop.Pages
         {
             InitializeComponent();
 
-            _tokenProvider = tokenProvider ?? (() => Task.FromResult("MOCK_QR_" + Guid.NewGuid().ToString("N")));
+            _tokenProvider = tokenProvider;
 
             _timer = new DispatcherTimer
             {
@@ -39,9 +39,17 @@ namespace AttendanceDesktop.Pages
             Left = area.Right - Width - 20;
             Top = area.Bottom - Height - 20;
 
-            _secondsLeft = RefreshIntervalSeconds;
-            UpdateTimerUi();
-            _timer.Start();
+            if (_tokenProvider != null)
+            {
+                _secondsLeft = RefreshIntervalSeconds;
+                UpdateTimerUi();
+                _timer.Start();
+            }
+            else
+            {
+                TimerTextBlock.Text = "Действует 10 мин";
+                TimerProgressBar.Value = RefreshIntervalSeconds;
+            }
         }
 
         private void QrWindow_Closed(object sender, EventArgs e)
