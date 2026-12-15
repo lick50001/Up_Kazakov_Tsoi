@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using AttendanceDesktop.Context;
@@ -20,10 +21,10 @@ namespace AttendanceDesktop.Pages
         {
             try
             {
-                string group = GroupTextBox.Text.Trim();
-                int pair = int.Parse(((ComboBoxItem)PairComboBox.SelectedItem).Content.ToString());
+                int idLesson = int.Parse(((ComboBoxItem)PairComboBox.SelectedItem).Content.ToString());
+                List<int> studentIds = new List<int> { 1, 2, 3 };
 
-                QrGenerateResponse qr = await _api.GenerateQrAsync(group, pair);
+                QrGenerateResponse qr = await _api.StartLessonAsync(idLesson, studentIds);
 
                 if (_qrWindow == null || !_qrWindow.IsLoaded)
                     _qrWindow = new QrWindow();

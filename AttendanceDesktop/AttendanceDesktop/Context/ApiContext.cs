@@ -36,24 +36,23 @@ namespace AttendanceDesktop.Context
                 Password = password
             };
 
-            return await PostAsync<LoginResponse>("api/auth/login", payload);
+            return await PostAsync<LoginResponse>("api/Auth/teacher/login", payload);
         }
 
-        public async Task<QrGenerateResponse> GenerateQrAsync(string group, int pair)
+        public async Task<QrGenerateResponse> StartLessonAsync(int idLesson, List<int> studentIds)
         {
-            QrGenerateRequest payload = new QrGenerateRequest
+            var payload = new
             {
-                Group = group,
-                Pair = pair
+                idLesson = idLesson,
+                studentIds = studentIds
             };
 
-            return await PostAsync<QrGenerateResponse>("api/qr/generate", payload);
+            return await PostAsync<QrGenerateResponse>("api/Attendance/start", payload);
         }
 
-        public async Task<List<AttendanceRow>>GetAttendanceAsync(string group, int pair)
+        public async Task<List<AttendanceRow>>GetAttendanceAsync(int idLesson)
         {
-            string url = $"api/attendance?group={Uri.EscapeDataString(group)}&pair={pair}";
-            HttpResponseMessage response = await _client.GetAsync(url);
+            HttpResponseMessage response = await _client.GetAsync($"api/Attendance/lesson/{idLesson}");
             response.EnsureSuccessStatusCode();
 
             string json = await response.Content.ReadAsStringAsync();
