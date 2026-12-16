@@ -111,7 +111,7 @@ public class MainActivity extends AppCompatActivity {
 
             Request request = new Request.Builder()
                     .url(LoginActivity.BASE_URL + "api/Qr/scan")
-                    .addHeader(" X-Tunnel-Skip-AntiPhishing-Page", "true")
+                    .addHeader("X-Tunnel-Skip-AntiPhishing-Page", "true")
                     .post(body)
                     .build();
 
