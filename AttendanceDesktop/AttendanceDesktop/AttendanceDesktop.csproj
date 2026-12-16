@@ -69,6 +69,7 @@
       <DependentUpon>App.xaml</DependentUpon>
       <SubType>Code</SubType>
     </Compile>
+    <Compile Include="Context\ActionLogger.cs" />
     <Compile Include="Context\ApiConfig.cs" />
     <Compile Include="Context\ApiContext.cs" />
     <Compile Include="Context\AuthContext.cs" />
