@@ -96,6 +96,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Models\ApiModels.cs" />
+    <Compile Include="Models\AttendanceRecordDto.cs" />
     <Compile Include="Models\AuthModels.cs" />
     <Compile Include="Models\EmployyDto.cs" />
     <Compile Include="Models\StudentItemDto.cs" />

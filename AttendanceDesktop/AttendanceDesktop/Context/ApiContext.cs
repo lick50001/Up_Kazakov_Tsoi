@@ -102,5 +102,16 @@ namespace AttendanceDesktop.Context
                 response.EnsureSuccessStatusCode();
             }
         }
+
+        public async Task<List<AttendanceRecordDto>>GetLessonAttendanceAsync(int idLesson)
+        {
+            var response = await _httpClient.GetAsync("api/Attendance/lesson/" + idLesson);
+            if (!response.IsSuccessStatusCode)
+                return new List<AttendanceRecordDto>();
+
+            var json = await response.Content.ReadAsStringAsync();
+            var records = JsonConvert.DeserializeObject<List<AttendanceRecordDto>>(json);
+            return records ?? new List<AttendanceRecordDto>();
+        }
     }
 }

@@ -1,13 +1,24 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using AttendanceDesktop.Context;
 using AttendanceDesktop.Models;
+using AttendanceDesktop.Pages;
 
 namespace AttendanceDesktop.Pages
 {
+    public class AttendanceRowView
+    {
+        public int IdStudent { get; set; }
+        public string FullName { get; set; }
+        public string Status { get; set; }
+        public string Time { get; set; }
+    }
+
     public partial class MainPage : Page
     {
         private const string NoGroupLabel = "Без группы";
@@ -15,11 +26,19 @@ namespace AttendanceDesktop.Pages
         private QrWindow _qrWindow;
         private List<StudentItemDto> _allStudents = new List<StudentItemDto>();
         private readonly ApiContext _api = new ApiContext();
+        private readonly DispatcherTimer _refreshTimer = new DispatcherTimer();
 
         public MainPage()
         {
             InitializeComponent();
             Loaded += MainPage_Loaded;
+            Unloaded += MainPage_Unloaded;
+
+            GroupComboBox.SelectionChanged += FilterChanged;
+            PairComboBox.SelectionChanged += FilterChanged;
+
+            _refreshTimer.Interval = TimeSpan.FromSeconds(3);
+            _refreshTimer.Tick += async (s, e) => await RefreshAttendanceGridAsync();
         }
 
         private async void MainPage_Loaded(object sender, RoutedEventArgs e)
@@ -28,11 +47,25 @@ namespace AttendanceDesktop.Pages
             {
                 _allStudents = await _api.GetStudentsAsync();
                 PopulateGroups();
+                await RefreshAttendanceGridAsync();
             }
             catch (Exception ex)
             {
                 MessageBox.Show("Не удалось загрузить список студентов: " + ex.Message, "Ошибка", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
+        }
+
+        private void MainPage_Unloaded(object sender, RoutedEventArgs e)
+        {
+            _refreshTimer.Stop();
+        }
+
+        private async void FilterChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded)
+                return;
+
+            await RefreshAttendanceGridAsync();
         }
 
         private void PopulateGroups()
@@ -56,18 +89,121 @@ namespace AttendanceDesktop.Pages
             }
         }
 
+        private List<StudentItemDto> GetStudentsForSelectedGroup()
+        {
+            string group = GroupComboBox.SelectedItem as string;
+            if (string.IsNullOrEmpty(group))
+                return new List<StudentItemDto>();
+
+            if (group == NoGroupLabel)
+            {
+                return _allStudents
+                    .Where(s => string.IsNullOrWhiteSpace(s.GroupName))
+                    .OrderBy(s => s.FullName)
+                    .ToList();
+            }
+
+            return _allStudents
+                .Where(s => !string.IsNullOrWhiteSpace(s.GroupName) &&
+                            string.Equals(s.GroupName.Trim(), group, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(s => s.FullName)
+                .ToList();
+        }
+
+        private int? GetSelectedLessonId()
+        {
+            ComboBoxItem selectedPair = PairComboBox.SelectedItem as ComboBoxItem;
+            if (selectedPair == null)
+                return null;
+
+            int idLesson;
+            if (int.TryParse(selectedPair.Content.ToString(), out idLesson))
+                return idLesson;
+
+            return null;
+        }
+
+        private async Task RefreshAttendanceGridAsync()
+        {
+            List<StudentItemDto> groupStudents = GetStudentsForSelectedGroup();
+            int? idLesson = GetSelectedLessonId();
+
+            if (groupStudents.Count == 0)
+            {
+                AttendanceGrid.ItemsSource = null;
+                return;
+            }
+
+            Dictionary<int, AttendanceRecordDto> recordsByStudent = new Dictionary<int, AttendanceRecordDto>();
+            if (idLesson.HasValue)
+            {
+                try
+                {
+                    List<AttendanceRecordDto> records = await _api.GetLessonAttendanceAsync(idLesson.Value);
+                    foreach (AttendanceRecordDto rec in records)
+                    {
+                        recordsByStudent[rec.IdStudent] = rec;
+                    }
+                }
+                catch{}
+            }
+
+            List<AttendanceRowView> rows = new List<AttendanceRowView>();
+            foreach (StudentItemDto student in groupStudents)
+            {
+                AttendanceRecordDto rec;
+                if (recordsByStudent.TryGetValue(student.Id, out rec))
+                {
+                    rows.Add(new AttendanceRowView
+                    {
+                        IdStudent = student.Id,
+                        FullName = student.FullName,
+                        Status = FormatStatus(rec.Status),
+                        Time = rec.CheckInTime.HasValue ? rec.CheckInTime.Value.ToLocalTime().ToString("HH:mm:ss") : "—"
+                    });
+                }
+                else
+                {
+                    rows.Add(new AttendanceRowView
+                    {
+                        IdStudent = student.Id,
+                        FullName = student.FullName,
+                        Status = "Не отмечен",
+                        Time = "—"
+                    });
+                }
+            }
+            AttendanceGrid.ItemsSource = rows;
+        }
+
+        private string FormatStatus(string status)
+        {
+            if (string.IsNullOrWhiteSpace(status))
+                return "Не отмечен";
+
+            switch (status.Trim().ToLowerInvariant())
+            {
+                case "present":
+                    return "Присутствует";
+                case "absent":
+                    return "Отсутствует";
+                case "late":
+                    return "Опоздал";
+                default:
+                    return status;
+            }
+        }
+
         private async void CreateQrButton_Click(object sender, RoutedEventArgs e)
         {
             try
             {
-                ComboBoxItem selectedPair = PairComboBox.SelectedItem as ComboBoxItem;
-                if (selectedPair == null)
+                int? idLesson = GetSelectedLessonId();
+                if (!idLesson.HasValue)
                 {
                     MessageBox.Show("Выберите номер пары.", "Внимание", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
-
-                int idLesson = int.Parse(selectedPair.Content.ToString());
 
                 if (_allStudents.Count == 0)
                 {
@@ -75,29 +211,9 @@ namespace AttendanceDesktop.Pages
                     PopulateGroups();
                 }
 
-                string group = GroupComboBox.SelectedItem as string;
-                if (string.IsNullOrEmpty(group))
-                {
-                    MessageBox.Show("Выберите группу.", "Внимание", MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-
-                List<int> studentIds;
-                if (group == NoGroupLabel)
-                {
-                    studentIds = _allStudents
-                        .Where(s => string.IsNullOrWhiteSpace(s.GroupName))
-                        .Select(s => s.Id)
-                        .ToList();
-                }
-                else
-                {
-                    studentIds = _allStudents
-                        .Where(s => !string.IsNullOrWhiteSpace(s.GroupName) &&
-                                    string.Equals(s.GroupName.Trim(), group, StringComparison.OrdinalIgnoreCase))
-                        .Select(s => s.Id)
-                        .ToList();
-                }
+                List<int> studentIds = GetStudentsForSelectedGroup()
+                    .Select(s => s.Id)
+                    .ToList();
 
                 if (studentIds.Count == 0)
                 {
@@ -105,13 +221,16 @@ namespace AttendanceDesktop.Pages
                     return;
                 }
 
-                QrGenerateResponse qr = await _api.StartLessonAsync(idLesson, studentIds);
+                QrGenerateResponse qr = await _api.StartLessonAsync(idLesson.Value, studentIds);
 
                 if (_qrWindow == null || !_qrWindow.IsLoaded)
                     _qrWindow = new QrWindow();
 
                 _qrWindow.UpdateQr(qr.Token);
                 _qrWindow.Show();
+
+                await RefreshAttendanceGridAsync();
+                _refreshTimer.Start();
             }
             catch (Exception ex)
             {
@@ -131,5 +250,5 @@ namespace AttendanceDesktop.Pages
             WeeklyAttendanceWindow window = new WeeklyAttendanceWindow(group);
             window.Show();
         }
-    }
-}
+            }
+        }
