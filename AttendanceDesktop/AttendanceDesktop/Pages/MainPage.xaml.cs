@@ -10,6 +10,8 @@ namespace AttendanceDesktop.Pages
 {
     public partial class MainPage : Page
     {
+        private const string NoGroupLabel = "Без группы";
+
         private QrWindow _qrWindow;
         private List<StudentItemDto> _allStudents = new List<StudentItemDto>();
         private readonly ApiContext _api = new ApiContext();
@@ -25,10 +27,32 @@ namespace AttendanceDesktop.Pages
             try
             {
                 _allStudents = await _api.GetStudentsAsync();
+                PopulateGroups();
             }
             catch (Exception ex)
             {
                 MessageBox.Show("Не удалось загрузить список студентов: " + ex.Message, "Ошибка", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void PopulateGroups()
+        {
+            List<string> groups = _allStudents
+                .Where(s => !string.IsNullOrWhiteSpace(s.GroupName))
+                .Select(s => s.GroupName.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(g => g)
+                .ToList();
+
+            if (_allStudents.Any(s => string.IsNullOrWhiteSpace(s.GroupName)))
+            {
+                groups.Add(NoGroupLabel);
+            }
+
+            GroupComboBox.ItemsSource = groups;
+            if (groups.Count > 0)
+            {
+                GroupComboBox.SelectedIndex = 0;
             }
         }
 
@@ -48,19 +72,28 @@ namespace AttendanceDesktop.Pages
                 if (_allStudents.Count == 0)
                 {
                     _allStudents = await _api.GetStudentsAsync();
+                    PopulateGroups();
                 }
 
-                string group = GroupTextBox.Text.Trim();
-                List<int> studentIds;
-
+                string group = GroupComboBox.SelectedItem as string;
                 if (string.IsNullOrEmpty(group))
                 {
-                    studentIds = _allStudents.Select(s => s.Id).ToList();
+                    MessageBox.Show("Выберите группу.", "Внимание", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                List<int> studentIds;
+                if (group == NoGroupLabel)
+                {
+                    studentIds = _allStudents
+                        .Where(s => string.IsNullOrWhiteSpace(s.GroupName))
+                        .Select(s => s.Id)
+                        .ToList();
                 }
                 else
                 {
                     studentIds = _allStudents
-                        .Where(s => !string.IsNullOrEmpty(s.GroupName) &&
+                        .Where(s => !string.IsNullOrWhiteSpace(s.GroupName) &&
                                     string.Equals(s.GroupName.Trim(), group, StringComparison.OrdinalIgnoreCase))
                         .Select(s => s.Id)
                         .ToList();
@@ -68,16 +101,7 @@ namespace AttendanceDesktop.Pages
 
                 if (studentIds.Count == 0)
                 {
-                    string availableGroups = string.Join(", ", _allStudents
-                        .Where(s => !string.IsNullOrWhiteSpace(s.GroupName))
-                        .Select(s => s.GroupName)
-                        .Distinct());
-
-                    MessageBox.Show(
-                        "В группе «" + group + "» студенты не найдены.\nДоступные группы: " + availableGroups,
-                        "Внимание",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Warning);
+                    MessageBox.Show("В выбранной группе нет студентов.", "Внимание", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
 
@@ -97,7 +121,13 @@ namespace AttendanceDesktop.Pages
 
         private void CreateAttendanceTable_Click(object sender, RoutedEventArgs e)
         {
-            string group = GroupTextBox.Text.Trim();
+            string group = GroupComboBox.SelectedItem as string;
+            if (string.IsNullOrEmpty(group))
+            {
+                MessageBox.Show("Выберите группу.", "Внимание", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
             WeeklyAttendanceWindow window = new WeeklyAttendanceWindow(group);
             window.Show();
         }

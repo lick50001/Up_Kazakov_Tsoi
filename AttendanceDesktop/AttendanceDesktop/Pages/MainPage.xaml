@@ -6,19 +6,18 @@
       xmlns:local="clr-namespace:AttendanceDesktop.Pages"
       mc:Ignorable="d" 
       d:DesignHeight="450" d:DesignWidth="800"
-     Title="Учёт посещаемости" Background="#F3F4F6" FontFamily="Segoe UI">
+      Title="Учёт посещаемости" Background="#F3F4F6" FontFamily="Segoe UI">
     <Grid Margin="20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Верхняя панель управления -->
         <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,0,16">
             <Grid>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="Группа:" FontSize="13" FontWeight="Medium" Foreground="#374151" VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <TextBox x:Name="GroupTextBox" Text="ИСП-23-1" Width="120" Height="36" Padding="10,0" FontSize="14" Foreground="#111827" Background="#FFFFFF" BorderBrush="#D1D5DB" BorderThickness="1" VerticalContentAlignment="Center" Margin="0,0,16,0" />
+                    <ComboBox x:Name="GroupComboBox" Width="140" Height="36" FontSize="14" Foreground="#111827" VerticalContentAlignment="Center" Margin="0,0,16,0" />
 
                     <TextBlock Text="Пара:" FontSize="13" FontWeight="Medium" Foreground="#374151" VerticalAlignment="Center" Margin="0,0,8,0" />
                     <ComboBox x:Name="PairComboBox" Width="70" Height="36" FontSize="14" SelectedIndex="0" VerticalContentAlignment="Center">
@@ -46,7 +45,6 @@
             </Grid>
         </Border>
 
-        <!-- Основная область ведомости -->
         <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="12" Padding="18">
             <Grid>
                 <Grid.RowDefinitions>
@@ -58,6 +56,8 @@
                 <DataGrid x:Name="AttendanceGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" Background="#FFFFFF" BorderBrush="#E5E7EB" BorderThickness="1" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#F3F4F6" HeadersVisibility="Column" RowHeight="36">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="Студент" Binding="{Binding FullName}" Width="*" />
+
+
                         <DataGridTextColumn Header="Статус" Binding="{Binding Status}" Width="140" />
                         <DataGridTextColumn Header="Время отметки" Binding="{Binding Time}" Width="140" />
                     </DataGrid.Columns>
