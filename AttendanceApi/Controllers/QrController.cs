@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AttendanceApi.Controllers;
 
 /// <summary>
-/// Сканирование QR-кодов студентами, выборочные проверки и ручная генерация QR для опоздавших.
+/// Сканирование QR-кодов студентами, цикличная выборочная проверка и ручная генерация QR.
 /// </summary>
 [ApiController]
 [Route("api/[controller]")]
@@ -17,14 +17,6 @@ public class QrController : ControllerBase
 
     public QrController(AttendanceDbContext db) => _db = db;
 
-    /// <summary>
-    /// Принимает отсканированный студентом QR-токен, проверяет срок действия, DeviceId и отмечает присутствие.
-    /// </summary>
-    /// <param name="req">Токен из QR-кода, ID студента и DeviceId устройства.</param>
-    /// <response code="200">Отметка принята, статус обновлён на Present.</response>
-    /// <response code="400">Срок действия QR-кода истёк или одноразовый код уже использован.</response>
-    /// <response code="403">Чужой QR-код, неверный DeviceId или студент не числится на паре.</response>
-    /// <response code="404">QR-код не найден.</response>
     [HttpPost("scan")]
     public async Task<IActionResult> Scan(ScanQrRequest req)
     {
@@ -56,15 +48,15 @@ public class QrController : ControllerBase
     }
 
     /// <summary>
-    /// Создаёт персональный QR-код на 30 секунд: для указанного студента (если передан idStudent)
-    /// или для случайного присутствующего студента на паре.
+    /// Генерирует QR на 30 секунд: для конкретного студента (idStudent) или случайного
+    /// ещё не проверенного присутствующего студента (с учётом excludeIds).
+    /// Если все присутствующие уже проверены — возвращает 204 NoContent.
     /// </summary>
-    /// <param name="idLesson">ID пары.</param>
-    /// <param name="idStudent">Необязательный ID конкретного студента (например, опоздавшего).</param>
-    /// <response code="200">Персональный QR-токен сгенерирован.</response>
-    /// <response code="400">Студент не числится на паре или на паре нет присутствующих студентов.</response>
     [HttpPost("random-check/{idLesson:int}")]
-    public async Task<IActionResult> CreateRandomCheck(int idLesson, [FromQuery] int? idStudent = null)
+    public async Task<IActionResult> CreateRandomCheck(
+        int idLesson,
+        [FromQuery] int? idStudent = null,
+        [FromQuery] string? excludeIds = null)
     {
         int targetStudentId;
 
@@ -80,15 +72,27 @@ public class QrController : ControllerBase
         }
         else
         {
+            var excluded = new HashSet<int>();
+            if (!string.IsNullOrWhiteSpace(excludeIds))
+            {
+                foreach (var part in excludeIds.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (int.TryParse(part.Trim(), out var parsedId))
+                        excluded.Add(parsedId);
+                }
+            }
+
             var presentStudents = await _db.AttendanceRecords
                 .Where(r => r.IdLesson == idLesson && r.Status == "Present")
                 .Select(r => r.IdStudent)
                 .ToListAsync();
 
-            if (presentStudents.Count == 0)
-                return BadRequest("На паре нет присутствующих студентов");
+            var candidates = presentStudents.Where(id => !excluded.Contains(id)).ToList();
 
-            targetStudentId = presentStudents[Random.Shared.Next(presentStudents.Count)];
+            if (candidates.Count == 0)
+                return NoContent();
+
+            targetStudentId = candidates[Random.Shared.Next(candidates.Count)];
         }
 
         var qr = new QrToken
@@ -105,5 +109,63 @@ public class QrController : ControllerBase
         await _db.SaveChangesAsync();
 
         return Ok(new { qr.IdLesson, qr.IdTargetStudent, qr.Token, qr.ExpiresAt });
+    }
+
+    /// <summary>
+    /// Завершает 30-секундную проверку: если студент не успел отсканировать код,
+    /// переводит его статус в Absent.
+    /// </summary>
+    [HttpPost("finish-check/{token}")]
+    public async Task<IActionResult> FinishCheck(string token)
+    {
+        var qr = await _db.QrTokens.FirstOrDefaultAsync(t => t.Token == token);
+        if (qr == null) return NotFound();
+
+        if (qr.TokenType == "RandomCheck" && !qr.IsUsed && qr.IdTargetStudent.HasValue)
+        {
+            qr.IsUsed = true;
+
+            var record = await _db.AttendanceRecords
+                .FirstOrDefaultAsync(r => r.IdLesson == qr.IdLesson && r.IdStudent == qr.IdTargetStudent.Value);
+
+            if (record != null)
+            {
+                record.Status = "Absent";
+                record.LastUpdated = DateTime.Now;
+            }
+
+            await _db.SaveChangesAsync();
+            return Ok(new { MarkedAbsent = true, IdStudent = qr.IdTargetStudent.Value });
+        }
+
+        return Ok(new { MarkedAbsent = false });
+    }
+
+    /// <summary>
+    /// Проверяет, есть ли сейчас активный проверочный QR-код для данного студента (для пуш-уведомления).
+    /// </summary>
+    [HttpGet("pending-check/{idStudent:int}")]
+    public async Task<IActionResult> GetPendingCheck(int idStudent)
+    {
+        var now = DateTime.Now;
+        var activeQr = await _db.QrTokens
+            .Where(t => t.IdTargetStudent == idStudent
+                        && (t.TokenType == "RandomCheck" || t.TokenType == "ManualRecovery")
+                        && !t.IsUsed
+                        && t.ExpiresAt > now)
+            .OrderByDescending(t => t.CreatedAt)
+            .FirstOrDefaultAsync();
+
+        if (activeQr == null)
+            return Ok(new { HasCheck = false });
+
+        int secondsLeft = Math.Max(1, (int)(activeQr.ExpiresAt - now).TotalSeconds);
+        return Ok(new
+        {
+            HasCheck = true,
+            activeQr.Token,
+            activeQr.IdLesson,
+            SecondsLeft = secondsLeft
+        });
     }
 }
