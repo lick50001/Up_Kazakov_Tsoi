@@ -43,7 +43,6 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Карточка аккаунта с аватаркой -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -95,7 +94,6 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Карточка генерации аватарки через нейросеть -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -109,7 +107,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Аватарка от нейросети"
+                android:text="Аватарка от GigaChat"
                 android:textColor="#111827"
                 android:textSize="15sp"
                 android:textStyle="bold" />
@@ -123,28 +121,45 @@
                 android:textColor="#6B7280"
                 android:textSize="12sp" />
 
-            <EditText
-                android:id="@+id/avatarPromptEditText"
+            <com.google.android.material.textfield.TextInputLayout
+                style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
+                android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
-                android:background="@android:drawable/edit_text"
-                android:hint="Например: киберпанк кот в очках"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:textColor="#111827"
-                android:textSize="14sp" />
+                app:boxBackgroundColor="#FFFFFF"
+                app:boxCornerRadiusBottomEnd="8dp"
+                app:boxCornerRadiusBottomStart="8dp"
+                app:boxCornerRadiusTopEnd="8dp"
+                app:boxCornerRadiusTopStart="8dp"
+                app:boxStrokeColor="#D1D5DB"
+                app:boxStrokeWidth="1dp"
+                app:boxStrokeWidthFocused="1dp"
+                app:hintEnabled="false">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/avatarPromptEditText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="Например: киберпанк кот в очках"
+                    android:padding="12dp"
+                    android:textColor="#111827"
+                    android:textColorHint="#9CA3AF"
+                    android:textSize="14sp" />
+            </com.google.android.material.textfield.TextInputLayout>
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/generateAvatarButton"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
-                android:backgroundTint="#7C3AED"
                 android:text="Сгенерировать аватарку"
                 android:textAllCaps="false"
-                android:textColor="#FFFFFF"
+                android:textColor="#111827"
                 android:textSize="14sp"
-                app:cornerRadius="8dp" />
+                app:backgroundTint="#FFFFFF"
+                app:cornerRadius="8dp"
+                app:rippleColor="#E5E7EB"
+                app:strokeColor="#D1D5DB" />
 
             <ProgressBar
                 android:id="@+id/avatarProgressBar"
@@ -152,6 +167,7 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="center_horizontal"
                 android:layout_marginTop="10dp"
+                android:indeterminateTint="#374151"
                 android:visibility="gone" />
 
             <TextView
@@ -164,7 +180,6 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Карточка смены аккаунта -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -174,6 +189,8 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/switchAccountButton"
+
+
                 style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
@@ -181,7 +198,9 @@
                 android:textAllCaps="false"
                 android:textColor="#DC2626"
                 android:textSize="14sp"
+                app:backgroundTint="#FFFFFF"
                 app:cornerRadius="8dp"
+                app:rippleColor="#FEE2E2"
                 app:strokeColor="#FECACA" />
         </LinearLayout>
     </LinearLayout>
