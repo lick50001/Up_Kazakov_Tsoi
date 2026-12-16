@@ -1,0 +1,85 @@
+﻿<Window x:Class="AttendanceDesktop.Pages.LogsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:AttendanceDesktop.Pages"
+        mc:Ignorable="d"
+        Title="Логи действий"
+        Width="760"
+        Height="480"
+        MinWidth="560"
+        MinHeight="360"
+        WindowStartupLocation="CenterScreen"
+        Background="#F3F4F6"
+        FontFamily="Segoe UI">
+
+    <Grid Margin="16">
+        <Border Background="#FFFFFF" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="12" Padding="18">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" Margin="0,0,0,12">
+                    <TextBlock Text="Журнал действий приложения"
+                               FontSize="16"
+                               FontWeight="SemiBold"
+                               Foreground="#111827"
+                               VerticalAlignment="Center" />
+
+                    <Button x:Name="ClearLogsButton"
+                            Content="Очистить"
+                            HorizontalAlignment="Right"
+                            Width="100"
+                            Height="32"
+                            FontSize="13"
+                            FontWeight="SemiBold"
+                            Foreground="#374151"
+                            Background="#F3F4F6"
+                            BorderBrush="#D1D5DB"
+                            BorderThickness="1"
+                            Cursor="Hand"
+                            Click="ClearLogsButton_Click">
+                        <Button.Resources>
+                            <Style TargetType="Border">
+                                <Setter Property="CornerRadius" Value="6" />
+                            </Style>
+                        </Button.Resources>
+                    </Button>
+                </Grid>
+
+                <DataGrid x:Name="LogsGrid"
+                          Grid.Row="1"
+                          AutoGenerateColumns="False"
+                          IsReadOnly="True"
+                          CanUserAddRows="False"
+                          Background="#FFFFFF"
+                          BorderBrush="#E5E7EB"
+                          BorderThickness="1"
+                          GridLinesVisibility="Horizontal"
+                          HorizontalGridLinesBrush="#F3F4F6"
+                          HeadersVisibility="Column"
+                          RowHeight="34">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Время" Binding="{Binding Time}" Width="85" />
+                        <DataGridTextColumn Header="Категория" Binding="{Binding Category}" Width="115" />
+                        <DataGridTextColumn Header="Действие" Binding="{Binding Message}" Width="*">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="TextWrapping" Value="Wrap" />
+                                    <Setter Property="VerticalAlignment" Value="Center" />
+                                    <Setter Property="Padding" Value="4,2" />
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
+
+
+
