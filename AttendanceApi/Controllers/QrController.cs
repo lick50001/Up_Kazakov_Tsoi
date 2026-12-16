@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AttendanceApi.Controllers;
 
 /// <summary>
-/// Сканирование QR-кодов студентами и генерация выборочных проверок присутствия.
+/// Сканирование QR-кодов студентами, выборочные проверки и ручная генерация QR для опоздавших.
 /// </summary>
 [ApiController]
 [Route("api/[controller]")]
@@ -56,30 +56,47 @@ public class QrController : ControllerBase
     }
 
     /// <summary>
-    /// Выбирает случайного присутствующего студента на паре и создаёт для него персональный QR-код на 30 секунд.
+    /// Создаёт персональный QR-код на 30 секунд: для указанного студента (если передан idStudent)
+    /// или для случайного присутствующего студента на паре.
     /// </summary>
     /// <param name="idLesson">ID пары.</param>
+    /// <param name="idStudent">Необязательный ID конкретного студента (например, опоздавшего).</param>
     /// <response code="200">Персональный QR-токен сгенерирован.</response>
-    /// <response code="400">На паре нет ни одного присутствующего студента.</response>
+    /// <response code="400">Студент не числится на паре или на паре нет присутствующих студентов.</response>
     [HttpPost("random-check/{idLesson:int}")]
-    public async Task<IActionResult> CreateRandomCheck(int idLesson)
+    public async Task<IActionResult> CreateRandomCheck(int idLesson, [FromQuery] int? idStudent = null)
     {
-        var presentStudents = await _db.AttendanceRecords
-            .Where(r => r.IdLesson == idLesson && r.Status == "Present")
-            .Select(r => r.IdStudent)
-            .ToListAsync();
+        int targetStudentId;
 
-        if (presentStudents.Count == 0)
-            return BadRequest("На паре нет присутствующих студентов");
+        if (idStudent.HasValue)
+        {
+            var existsOnLesson = await _db.AttendanceRecords
+                .AnyAsync(r => r.IdLesson == idLesson && r.IdStudent == idStudent.Value);
 
-        var targetStudentId = presentStudents[Random.Shared.Next(presentStudents.Count)];
+            if (!existsOnLesson)
+                return BadRequest("Сначала запустите пару для группы (студент не числится на этой паре)");
+
+            targetStudentId = idStudent.Value;
+        }
+        else
+        {
+            var presentStudents = await _db.AttendanceRecords
+                .Where(r => r.IdLesson == idLesson && r.Status == "Present")
+                .Select(r => r.IdStudent)
+                .ToListAsync();
+
+            if (presentStudents.Count == 0)
+                return BadRequest("На паре нет присутствующих студентов");
+
+            targetStudentId = presentStudents[Random.Shared.Next(presentStudents.Count)];
+        }
 
         var qr = new QrToken
         {
             IdLesson = idLesson,
             IdTargetStudent = targetStudentId,
             Token = Guid.NewGuid().ToString("N"),
-            TokenType = "RandomCheck",
+            TokenType = idStudent.HasValue ? "ManualRecovery" : "RandomCheck",
             CreatedAt = DateTime.Now,
             ExpiresAt = DateTime.Now.AddSeconds(30)
         };
