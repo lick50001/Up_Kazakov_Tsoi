@@ -26,6 +26,8 @@ builder.Services.AddHttpClient("TeachersApi", client =>
 });
 
 builder.Services.AddScoped<TeachersService>();
+builder.Services.AddHttpClient<AttendanceApi.Services.AdmissionsService>();
+builder.Services.AddSingleton<AttendanceApi.Services.AdmissionsService>();
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 builder.Services.AddDbContext<AttendanceDbContext>(options =>

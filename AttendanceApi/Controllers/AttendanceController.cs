@@ -25,6 +25,23 @@ public class AttendanceController : ControllerBase
     [HttpPost("start")]
     public async Task<IActionResult> StartLesson(StartLessonRequest req)
     {
+        var existingStudentIds = await _db.StudentDevices
+            .Where(s => req.StudentIds.Contains(s.IdStudent))
+            .Select(s => s.IdStudent)
+            .ToListAsync();
+
+        var missingStudents = req.StudentIds
+            .Distinct()
+            .Except(existingStudentIds)
+            .Select(id => new StudentDevice { IdStudent = id, DeviceId = null })
+            .ToList();
+
+        if (missingStudents.Count > 0)
+        {
+            _db.StudentDevices.AddRange(missingStudents);
+            await _db.SaveChangesAsync();
+        }
+
         var existingDevices = await _db.StudentDevices
             .Where(s => req.StudentIds.Contains(s.IdStudent))
             .Select(s => s.IdStudent)
