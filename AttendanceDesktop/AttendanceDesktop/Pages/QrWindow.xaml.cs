@@ -24,8 +24,11 @@ namespace AttendanceDesktop.Pages
         private readonly DispatcherTimer _timer;
         private int _secondsLeft;
         private bool _isCheckPhase;
+        private bool _isLoopingChecks;
+        private string _currentToken;
         private string _targetStudentName;
-        private Func<Task<CheckQrInfo>> _checkProvider;
+        private Func<Task<CheckQrInfo>>_nextCheckProvider;
+        private Func<string, Task> _onCheckExpired;
 
         public QrWindow()
         {
@@ -54,12 +57,17 @@ namespace AttendanceDesktop.Pages
             _timer.Stop();
         }
 
-
-        public void StartLessonFlow(string generalToken, Func<Task<CheckQrInfo>> checkProvider)
+        public void StartLessonFlow(
+            string generalToken,
+            Func<Task<CheckQrInfo>>nextCheckProvider,
+            Func<string, Task> onCheckExpired)
         {
             _timer.Stop();
-            _checkProvider = checkProvider;
+            _nextCheckProvider = nextCheckProvider;
+            _onCheckExpired = onCheckExpired;
             _isCheckPhase = false;
+            _isLoopingChecks = true;
+            _currentToken = generalToken;
             _targetStudentName = null;
             _secondsLeft = GeneralQrSeconds;
 
@@ -74,8 +82,11 @@ namespace AttendanceDesktop.Pages
         public void StartSingleStudentCheck(string token, string studentName)
         {
             _timer.Stop();
-            _checkProvider = null;
+            _nextCheckProvider = null;
+            _onCheckExpired = null;
             _isCheckPhase = true;
+            _isLoopingChecks = false;
+            _currentToken = token;
             _targetStudentName = studentName;
             _secondsLeft = CheckQrSeconds;
 
@@ -83,6 +94,21 @@ namespace AttendanceDesktop.Pages
             TimerProgressBar.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#EA580C"));
 
             UpdateQr(token);
+            UpdateTimerUi();
+            _timer.Start();
+        }
+
+        private void BeginCheckCountdown(CheckQrInfo checkInfo)
+        {
+            _isCheckPhase = true;
+            _currentToken = checkInfo.Token;
+            _targetStudentName = checkInfo.StudentName;
+            _secondsLeft = CheckQrSeconds;
+
+            TimerProgressBar.Maximum = CheckQrSeconds;
+            TimerProgressBar.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#EA580C"));
+
+            UpdateQr(checkInfo.Token);
             UpdateTimerUi();
             _timer.Start();
         }
@@ -97,34 +123,44 @@ namespace AttendanceDesktop.Pages
                 return;
             }
 
-            if (!_isCheckPhase)
+            _timer.Stop();
+
+            if (_isCheckPhase && _isLoopingChecks && _onCheckExpired != null && !string.IsNullOrEmpty(_currentToken))
             {
-                _timer.Stop();
-                if (_checkProvider == null)
+                try
                 {
-                    TimerTextBlock.Text = "Общий QR завершён";
+                    await _onCheckExpired(_currentToken);
+                }
+                catch
+                {
+                }
+            }
+
+            if (!_isLoopingChecks || _nextCheckProvider == null)
+            {
+                TimerProgressBar.Value = 0;
+                TimerTextBlock.Text = "Время кода истекло";
+                return;
+            }
+
+            TimerTextBlock.Text = "Выбор студента...";
+            try
+            {
+                CheckQrInfo nextCheck = await _nextCheckProvider();
+                if (nextCheck == null)
+                {
                     TimerProgressBar.Value = 0;
+                    TimerTextBlock.Text = "Проверка завершена";
                     return;
                 }
 
-                TimerTextBlock.Text = "Запуск проверки...";
-                try
-                {
-                    CheckQrInfo checkInfo = await _checkProvider();
-                    StartSingleStudentCheck(checkInfo.Token, checkInfo.StudentName);
-                }
-                catch (Exception ex)
-                {
-                    TimerTextBlock.Text = "Проверка не запущена";
-                    TimerProgressBar.Value = 0;
-                    MessageBox.Show("Не удалось запустить проверку: " + ex.Message, "Проверка", MessageBoxButton.OK, MessageBoxImage.Information);
-                }
+                BeginCheckCountdown(nextCheck);
             }
-            else
+            catch (Exception ex)
             {
-                _timer.Stop();
                 TimerProgressBar.Value = 0;
-                TimerTextBlock.Text = "Время кода истекло";
+                TimerTextBlock.Text = "Ошибка проверки";
+                MessageBox.Show("Ошибка при выборе студента: " + ex.Message, "Проверка", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
 

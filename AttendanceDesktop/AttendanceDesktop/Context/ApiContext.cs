@@ -121,15 +121,26 @@ namespace AttendanceDesktop.Context
             public int IdTargetStudent { get; set; }
         }
 
-        public async Task<QrCheckResponse> CreateCheckQrAsync(int idLesson, int? idStudent = null)
+        public async Task<QrCheckResponse> CreateCheckQrAsync(int idLesson, int? idStudent = null, List<int> excludeIds = null)
         {
             string url = "api/Qr/random-check/" + idLesson;
+            List<string> queryParams = new List<string>();
+
             if (idStudent.HasValue)
-            {
-                url += "?idStudent=" + idStudent.Value;
-            }
+                queryParams.Add("idStudent=" + idStudent.Value);
+
+            if (excludeIds != null && excludeIds.Count > 0)
+                queryParams.Add("excludeIds=" + string.Join(",", excludeIds));
+
+            if (queryParams.Count > 0)
+                url += "?" + string.Join("&", queryParams);
 
             var response = await _httpClient.PostAsync(url, null);
+
+            // 204 NoContent — все присутствующие студенты группы уже проверены
+            if (response.StatusCode == System.Net.HttpStatusCode.NoContent)
+                return null;
+
             if (!response.IsSuccessStatusCode)
             {
                 string err = await response.Content.ReadAsStringAsync();
@@ -138,6 +149,14 @@ namespace AttendanceDesktop.Context
 
             var json = await response.Content.ReadAsStringAsync();
             return JsonConvert.DeserializeObject<QrCheckResponse>(json);
+        }
+
+        public async Task FinishCheckAsync(string token)
+        {
+            if (string.IsNullOrWhiteSpace(token))
+                return;
+
+            await _httpClient.PostAsync("api/Qr/finish-check/" + token, null);
         }
     }
 }

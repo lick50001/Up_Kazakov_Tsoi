@@ -235,19 +235,32 @@ namespace AttendanceDesktop.Pages
                 QrGenerateResponse qr = await _api.StartLessonAsync(currentLessonId, studentIds);
 
                 if (_qrWindow == null || !_qrWindow.IsLoaded)
-                 _qrWindow = new QrWindow();
+                    _qrWindow = new QrWindow();
+
+                List<int> checkedIds = new List<int>();
 
                 _qrWindow.Show();
-                _qrWindow.StartLessonFlow(qr.Token, async () =>
-                {
-                    QrCheckResponse check = await _api.CreateCheckQrAsync(currentLessonId);
-                    StudentItemDto target = _allStudents.FirstOrDefault(s => s.Id == check.IdTargetStudent);
-                    return new CheckQrInfo
+                _qrWindow.StartLessonFlow(
+                    qr.Token,
+                    async () =>
                     {
-                        Token = check.Token,
-                        StudentName = target != null ? target.FullName : ("Студент #" + check.IdTargetStudent)
-                    };
-                });
+                        QrCheckResponse check = await _api.CreateCheckQrAsync(currentLessonId, null, checkedIds);
+                        if (check == null)
+                            return null;
+
+                        checkedIds.Add(check.IdTargetStudent);
+                        StudentItemDto target = _allStudents.FirstOrDefault(s => s.Id == check.IdTargetStudent);
+                        return new CheckQrInfo
+                        {
+                            Token = check.Token,
+                            StudentName = target != null ? target.FullName : ("Студент #" + check.IdTargetStudent)
+                        };
+                    },
+                    async (expiredToken) =>
+                    {
+                        await _api.FinishCheckAsync(expiredToken);
+                        await RefreshAttendanceGridAsync();
+                    });
 
                 await RefreshAttendanceGridAsync();
                 _refreshTimer.Start();
