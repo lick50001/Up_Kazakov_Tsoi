@@ -13,6 +13,7 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
+        <!-- Верхняя панель управления -->
         <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,0,16">
             <Grid>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -45,6 +46,7 @@
             </Grid>
         </Border>
 
+        <!-- Основная область ведомости -->
         <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="12" Padding="18">
             <Grid>
                 <Grid.RowDefinitions>
@@ -52,12 +54,22 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <TextBlock Grid.Row="0" Text="Ведомость посещаемости" FontSize="16" FontWeight="SemiBold" Foreground="#111827" Margin="0,0,0,12" />
-                <DataGrid x:Name="AttendanceGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" Background="#FFFFFF" BorderBrush="#E5E7EB" BorderThickness="1" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#F3F4F6" HeadersVisibility="Column" RowHeight="36">
+                <Grid Grid.Row="0" Margin="0,0,0,12">
+                    <TextBlock Text="Ведомость посещаемости" FontSize="16" FontWeight="SemiBold" Foreground="#111827" VerticalAlignment="Center" />
+                    <Button x:Name="StudentQrButton" Content="QR для студента (30 сек)" HorizontalAlignment="Right" Width="185" Height="32" FontSize="13" FontWeight="SemiBold" Foreground="#FFFFFF" Background="#EA580C" BorderThickness="0" Cursor="Hand" Click="StudentQrButton_Click">
+                        <Button.Resources>
+                            <Style TargetType="Border">
+
+
+                                <Setter Property="CornerRadius" Value="6"/>
+                            </Style>
+                        </Button.Resources>
+                    </Button>
+                </Grid>
+
+                <DataGrid x:Name="AttendanceGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" Background="#FFFFFF" BorderBrush="#E5E7EB" BorderThickness="1" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#F3F4F6" HeadersVisibility="Column" RowHeight="36">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="Студент" Binding="{Binding FullName}" Width="*" />
-
-
                         <DataGridTextColumn Header="Статус" Binding="{Binding Status}" Width="140" />
                         <DataGridTextColumn Header="Время отметки" Binding="{Binding Time}" Width="140" />
                     </DataGrid.Columns>

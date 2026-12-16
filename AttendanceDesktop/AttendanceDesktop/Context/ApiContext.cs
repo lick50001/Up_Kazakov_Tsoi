@@ -113,5 +113,31 @@ namespace AttendanceDesktop.Context
             var records = JsonConvert.DeserializeObject<List<AttendanceRecordDto>>(json);
             return records ?? new List<AttendanceRecordDto>();
         }
+
+        public class QrCheckResponse
+        {
+            public string Token { get; set; }
+            public DateTime? ExpiresAt { get; set; }
+            public int IdTargetStudent { get; set; }
+        }
+
+        public async Task<QrCheckResponse> CreateCheckQrAsync(int idLesson, int? idStudent = null)
+        {
+            string url = "api/Qr/random-check/" + idLesson;
+            if (idStudent.HasValue)
+            {
+                url += "?idStudent=" + idStudent.Value;
+            }
+
+            var response = await _httpClient.PostAsync(url, null);
+            if (!response.IsSuccessStatusCode)
+            {
+                string err = await response.Content.ReadAsStringAsync();
+                throw new Exception(string.IsNullOrWhiteSpace(err) ? response.ReasonPhrase : err);
+            }
+
+            var json = await response.Content.ReadAsStringAsync();
+            return JsonConvert.DeserializeObject<QrCheckResponse>(json);
+        }
     }
 }

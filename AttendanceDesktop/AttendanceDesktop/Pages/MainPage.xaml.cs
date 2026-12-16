@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using AttendanceDesktop.Context;
 using AttendanceDesktop.Models;
 using AttendanceDesktop.Pages;
+using static AttendanceDesktop.Context.ApiContext;
 
 namespace AttendanceDesktop.Pages
 {
@@ -134,6 +135,9 @@ namespace AttendanceDesktop.Pages
                 return;
             }
 
+            AttendanceRowView prevSelected = AttendanceGrid.SelectedItem as AttendanceRowView;
+            int? selectedStudentId = prevSelected != null ? (int?)prevSelected.IdStudent : null;
+
             Dictionary<int, AttendanceRecordDto> recordsByStudent = new Dictionary<int, AttendanceRecordDto>();
             if (idLesson.HasValue)
             {
@@ -159,7 +163,7 @@ namespace AttendanceDesktop.Pages
                         IdStudent = student.Id,
                         FullName = student.FullName,
                         Status = FormatStatus(rec.Status),
-                        Time = rec.CheckInTime.HasValue ? rec.CheckInTime.Value.ToLocalTime().ToString("HH:mm:ss") : "—"
+                        Time = rec.CheckInTime.HasValue ? rec.CheckInTime.Value.ToString("HH:mm:ss") : "—"
                     });
                 }
                 else
@@ -173,7 +177,13 @@ namespace AttendanceDesktop.Pages
                     });
                 }
             }
+
             AttendanceGrid.ItemsSource = rows;
+
+            if (selectedStudentId.HasValue)
+            {
+                AttendanceGrid.SelectedItem = rows.FirstOrDefault(r => r.IdStudent == selectedStudentId.Value);
+            }
         }
 
         private string FormatStatus(string status)
@@ -221,13 +231,23 @@ namespace AttendanceDesktop.Pages
                     return;
                 }
 
-                QrGenerateResponse qr = await _api.StartLessonAsync(idLesson.Value, studentIds);
+                int currentLessonId = idLesson.Value;
+                QrGenerateResponse qr = await _api.StartLessonAsync(currentLessonId, studentIds);
 
                 if (_qrWindow == null || !_qrWindow.IsLoaded)
-                    _qrWindow = new QrWindow();
+                 _qrWindow = new QrWindow();
 
-                _qrWindow.UpdateQr(qr.Token);
                 _qrWindow.Show();
+                _qrWindow.StartLessonFlow(qr.Token, async () =>
+                {
+                    QrCheckResponse check = await _api.CreateCheckQrAsync(currentLessonId);
+                    StudentItemDto target = _allStudents.FirstOrDefault(s => s.Id == check.IdTargetStudent);
+                    return new CheckQrInfo
+                    {
+                        Token = check.Token,
+                        StudentName = target != null ? target.FullName : ("Студент #" + check.IdTargetStudent)
+                    };
+                });
 
                 await RefreshAttendanceGridAsync();
                 _refreshTimer.Start();
@@ -235,6 +255,40 @@ namespace AttendanceDesktop.Pages
             catch (Exception ex)
             {
                 MessageBox.Show("Ошибка связи с сервером: " + ex.Message, "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private async void StudentQrButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                AttendanceRowView selectedRow = AttendanceGrid.SelectedItem as AttendanceRowView;
+                if (selectedRow == null)
+                {
+                    MessageBox.Show("Выберите студента в таблице посещаемости.", "Внимание", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                int? idLesson = GetSelectedLessonId();
+                if (!idLesson.HasValue)
+                {
+                    MessageBox.Show("Выберите номер пары.", "Внимание", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                QrCheckResponse check = await _api.CreateCheckQrAsync(idLesson.Value, selectedRow.IdStudent);
+
+                if (_qrWindow == null || !_qrWindow.IsLoaded)
+                    _qrWindow = new QrWindow();
+
+                _qrWindow.Show();
+                _qrWindow.StartSingleStudentCheck(check.Token, selectedRow.FullName);
+
+                _refreshTimer.Start();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Не удалось создать код для студента: " + ex.Message, "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -250,5 +304,5 @@ namespace AttendanceDesktop.Pages
             WeeklyAttendanceWindow window = new WeeklyAttendanceWindow(group);
             window.Show();
         }
-            }
-        }
+    }
+}

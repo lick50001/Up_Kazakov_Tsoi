@@ -3,24 +3,33 @@ using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using QRCoder;
 
 namespace AttendanceDesktop.Pages
 {
+    public class CheckQrInfo
+    {
+        public string Token { get; set; }
+        public string StudentName { get; set; }
+    }
+
     public partial class QrWindow : Window
     {
-        private const int RefreshIntervalSeconds = 30;
-        private readonly DispatcherTimer _timer;
-        private int _secondsLeft = RefreshIntervalSeconds;
-        private Func<Task<string>> _tokenProvider;
+        private const int GeneralQrSeconds = 60;
+        private const int CheckQrSeconds = 30;
 
-        public QrWindow(Func<Task<string>> tokenProvider = null)
+        private readonly DispatcherTimer _timer;
+        private int _secondsLeft;
+        private bool _isCheckPhase;
+        private string _targetStudentName;
+        private Func<Task<CheckQrInfo>> _checkProvider;
+
+        public QrWindow()
         {
             InitializeComponent();
-
-            _tokenProvider = tokenProvider;
 
             _timer = new DispatcherTimer
             {
@@ -38,18 +47,6 @@ namespace AttendanceDesktop.Pages
             Rect area = SystemParameters.WorkArea;
             Left = area.Right - Width - 20;
             Top = area.Bottom - Height - 20;
-
-            if (_tokenProvider != null)
-            {
-                _secondsLeft = RefreshIntervalSeconds;
-                UpdateTimerUi();
-                _timer.Start();
-            }
-            else
-            {
-                TimerTextBlock.Text = "Действует 10 мин";
-                TimerProgressBar.Value = RefreshIntervalSeconds;
-            }
         }
 
         private void QrWindow_Closed(object sender, EventArgs e)
@@ -57,32 +54,93 @@ namespace AttendanceDesktop.Pages
             _timer.Stop();
         }
 
+
+        public void StartLessonFlow(string generalToken, Func<Task<CheckQrInfo>> checkProvider)
+        {
+            _timer.Stop();
+            _checkProvider = checkProvider;
+            _isCheckPhase = false;
+            _targetStudentName = null;
+            _secondsLeft = GeneralQrSeconds;
+
+            TimerProgressBar.Maximum = GeneralQrSeconds;
+            TimerProgressBar.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2563EB"));
+
+            UpdateQr(generalToken);
+            UpdateTimerUi();
+            _timer.Start();
+        }
+
+        public void StartSingleStudentCheck(string token, string studentName)
+        {
+            _timer.Stop();
+            _checkProvider = null;
+            _isCheckPhase = true;
+            _targetStudentName = studentName;
+            _secondsLeft = CheckQrSeconds;
+
+            TimerProgressBar.Maximum = CheckQrSeconds;
+            TimerProgressBar.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#EA580C"));
+
+            UpdateQr(token);
+            UpdateTimerUi();
+            _timer.Start();
+        }
+
         private async void Timer_Tick(object sender, EventArgs e)
         {
             _secondsLeft--;
 
-            if (_secondsLeft <= 0)
+            if (_secondsLeft > 0)
             {
-                try
-                {
-                    string newToken = await _tokenProvider();
-                    UpdateQr(newToken);
-                }
-                catch
-                {
-                    TimerTextBlock.Text = "Ошибка сети";
-                }
-
-                _secondsLeft = RefreshIntervalSeconds;
+                UpdateTimerUi();
+                return;
             }
 
-            UpdateTimerUi();
+            if (!_isCheckPhase)
+            {
+                _timer.Stop();
+                if (_checkProvider == null)
+                {
+                    TimerTextBlock.Text = "Общий QR завершён";
+                    TimerProgressBar.Value = 0;
+                    return;
+                }
+
+                TimerTextBlock.Text = "Запуск проверки...";
+                try
+                {
+                    CheckQrInfo checkInfo = await _checkProvider();
+                    StartSingleStudentCheck(checkInfo.Token, checkInfo.StudentName);
+                }
+                catch (Exception ex)
+                {
+                    TimerTextBlock.Text = "Проверка не запущена";
+                    TimerProgressBar.Value = 0;
+                    MessageBox.Show("Не удалось запустить проверку: " + ex.Message, "Проверка", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+            }
+            else
+            {
+                _timer.Stop();
+                TimerProgressBar.Value = 0;
+                TimerTextBlock.Text = "Время кода истекло";
+            }
         }
 
         private void UpdateTimerUi()
         {
-            TimerTextBlock.Text = "Обновление: " + _secondsLeft + " сек";
             TimerProgressBar.Value = _secondsLeft;
+
+            if (!_isCheckPhase)
+            {
+                TimerTextBlock.Text = "Общий QR: " + _secondsLeft + " сек";
+            }
+            else
+            {
+                string label = string.IsNullOrWhiteSpace(_targetStudentName) ? "Проверка" : _targetStudentName;
+                TimerTextBlock.Text = label + ": " + _secondsLeft + " сек";
+            }
         }
 
         private void QrWindow_LocationChanged(object sender, EventArgs e)
@@ -120,7 +178,7 @@ namespace AttendanceDesktop.Pages
             }
         }
 
-        private void CloseButton_Click(object sender, RoutedEventArgs e)
+        private void CloseButton_Click(object sender, EventArgs e)
         {
             Close();
         }
