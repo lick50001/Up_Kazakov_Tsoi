@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
@@ -11,6 +12,17 @@ namespace AttendanceDesktop.Context
 {
     public class ApiContext
     {
+        private readonly HttpClient _httpClient;
+
+        public ApiContext()
+        {
+            _httpClient = new HttpClient
+            {
+                BaseAddress = new Uri("https://9qgkrmv3-7230.euw.devtunnels.ms/") // твой актуальный URL AttendanceApi
+            };
+            _httpClient.DefaultRequestHeaders.Add("X-Tunnel-Skip-AntiPhishing-Page", "true");
+        }
+
         private static readonly HttpClient _client = new HttpClient(new HttpClientHandler
         {
             ServerCertificateCustomValidationCallback = (message, cert, chain, errors) => true
@@ -69,6 +81,26 @@ namespace AttendanceDesktop.Context
 
             string responseJson = await response.Content.ReadAsStringAsync();
             return JsonConvert.DeserializeObject<T>(responseJson);
+        }
+
+        public async Task<List<StudentItemDto>>GetStudentsAsync()
+        {
+            var response = await _httpClient.GetAsync("api/Students");
+            response.EnsureSuccessStatusCode();
+
+            var json = await response.Content.ReadAsStringAsync();
+            var students = JsonConvert.DeserializeObject<List<StudentItemDto>>(json);
+            return students ?? new List<StudentItemDto>();
+        }
+
+        public async Task SyncStudentsAsync(IEnumerable<int> studentIds)
+        {
+            var json = JsonConvert.SerializeObject(studentIds.ToList());
+            using (var content = new StringContent(json, Encoding.UTF8, "application/json"))
+            {
+                var response = await _httpClient.PostAsync("api/Students/sync", content);
+                response.EnsureSuccessStatusCode();
+            }
         }
     }
 }
