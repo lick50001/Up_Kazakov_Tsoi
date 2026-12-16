@@ -5,7 +5,7 @@
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
       xmlns:local="clr-namespace:AttendanceDesktop.Pages"
       mc:Ignorable="d" 
-      d:DesignHeight="450" d:DesignWidth="800"
+      d:DesignHeight="450" d:DesignWidth="820"
       Title="Учёт посещаемости" Background="#F3F4F6" FontFamily="Segoe UI">
     <Grid Margin="20">
         <Grid.RowDefinitions>
@@ -13,15 +13,14 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Верхняя панель управления -->
         <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,0,16">
             <Grid>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="Группа:" FontSize="13" FontWeight="Medium" Foreground="#374151" VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <ComboBox x:Name="GroupComboBox" Width="140" Height="36" FontSize="14" Foreground="#111827" VerticalContentAlignment="Center" Margin="0,0,16,0" />
+                    <ComboBox x:Name="GroupComboBox" Width="130" Height="36" FontSize="14" Foreground="#111827" VerticalContentAlignment="Center" Margin="0,0,14,0" />
 
                     <TextBlock Text="Пара:" FontSize="13" FontWeight="Medium" Foreground="#374151" VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <ComboBox x:Name="PairComboBox" Width="70" Height="36" FontSize="14" SelectedIndex="0" VerticalContentAlignment="Center">
+                    <ComboBox x:Name="PairComboBox" Width="64" Height="36" FontSize="14" SelectedIndex="0" VerticalContentAlignment="Center">
                         <ComboBoxItem Content="1" />
                         <ComboBoxItem Content="2" />
                         <ComboBoxItem Content="3" />
@@ -29,24 +28,35 @@
                         <ComboBoxItem Content="5" />
                     </ComboBox>
                 </StackPanel>
-                <Button x:Name="CreateQrButton" Content="Создать QR" HorizontalAlignment="Right" Width="140" Height="38" FontSize="14" FontWeight="SemiBold" Foreground="#FFFFFF" Background="#16A34A" BorderThickness="0" Cursor="Hand" Click="CreateQrButton_Click">
-                    <Button.Resources>
-                        <Style TargetType="Border">
-                            <Setter Property="CornerRadius" Value="6"/>
-                        </Style>
-                    </Button.Resources>
-                </Button>
-                <Button x:Name="CreateAttendanceTable" Content="Недельная ведомость" Margin="0,0,160,0" HorizontalAlignment="Right" Width="160" Height="38" FontSize="14" FontWeight="SemiBold" Foreground="#FFFFFF" Background="#2563EB" BorderThickness="0" Cursor="Hand" Click="CreateAttendanceTable_Click">
-                    <Button.Resources>
-                        <Style TargetType="Border">
-                            <Setter Property="CornerRadius" Value="6"/>
-                        </Style>
-                    </Button.Resources>
-                </Button>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button x:Name="LogsButton" Content="Логи" Margin="0,0,10,0" Width="82" Height="38" FontSize="14" FontWeight="SemiBold" Foreground="#374151" Background="#F3F4F6" BorderBrush="#D1D5DB" BorderThickness="1" Cursor="Hand" Click="LogsButton_Click">
+                        <Button.Resources>
+                            <Style TargetType="Border">
+                                <Setter Property="CornerRadius" Value="6"/>
+                            </Style>
+                        </Button.Resources>
+                    </Button>
+
+                    <Button x:Name="CreateAttendanceTable" Content="Недельная ведомость" Margin="0,0,10,0" Width="165" Height="38" FontSize="14" FontWeight="SemiBold" Foreground="#FFFFFF" Background="#2563EB" BorderThickness="0" Cursor="Hand" Click="CreateAttendanceTable_Click">
+                        <Button.Resources>
+                            <Style TargetType="Border">
+                                <Setter Property="CornerRadius" Value="6"/>
+                            </Style>
+                        </Button.Resources>
+                    </Button>
+
+                    <Button x:Name="CreateQrButton" Content="Создать QR" Width="125" Height="38" FontSize="14" FontWeight="SemiBold" Foreground="#FFFFFF" Background="#16A34A" BorderThickness="0" Cursor="Hand" Click="CreateQrButton_Click">
+                        <Button.Resources>
+                            <Style TargetType="Border">
+                                <Setter Property="CornerRadius" Value="6"/>
+                            </Style>
+                        </Button.Resources>
+                    </Button>
+                </StackPanel>
             </Grid>
         </Border>
 
-        <!-- Основная область ведомости -->
         <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="12" Padding="18">
             <Grid>
                 <Grid.RowDefinitions>
@@ -59,8 +69,6 @@
                     <Button x:Name="StudentQrButton" Content="QR для студента (30 сек)" HorizontalAlignment="Right" Width="185" Height="32" FontSize="13" FontWeight="SemiBold" Foreground="#FFFFFF" Background="#EA580C" BorderThickness="0" Cursor="Hand" Click="StudentQrButton_Click">
                         <Button.Resources>
                             <Style TargetType="Border">
-
-
                                 <Setter Property="CornerRadius" Value="6"/>
                             </Style>
                         </Button.Resources>
@@ -78,3 +86,5 @@
         </Border>
     </Grid>
 </Page>
+
+

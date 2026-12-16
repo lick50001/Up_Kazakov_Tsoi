@@ -7,7 +7,6 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using AttendanceDesktop.Context;
 using AttendanceDesktop.Models;
-using AttendanceDesktop.Pages;
 using static AttendanceDesktop.Context.ApiContext;
 
 namespace AttendanceDesktop.Pages
@@ -25,6 +24,8 @@ namespace AttendanceDesktop.Pages
         private const string NoGroupLabel = "Без группы";
 
         private QrWindow _qrWindow;
+        private LogsWindow _logsWindow;
+        private bool _isInitializing = true;
         private List<StudentItemDto> _allStudents = new List<StudentItemDto>();
         private readonly ApiContext _api = new ApiContext();
         private readonly DispatcherTimer _refreshTimer = new DispatcherTimer();
@@ -46,12 +47,19 @@ namespace AttendanceDesktop.Pages
         {
             try
             {
+                _isInitializing = true;
+                ActionLogger.Add("Система", "Открыта главная страница, загрузка списка студентов...");
                 _allStudents = await _api.GetStudentsAsync();
                 PopulateGroups();
+                _isInitializing = false;
+
+                ActionLogger.Add("Система", "Загружено студентов: " + _allStudents.Count);
                 await RefreshAttendanceGridAsync();
             }
             catch (Exception ex)
             {
+                _isInitializing = false;
+                ActionLogger.Add("Ошибка", "Не удалось загрузить студентов: " + ex.Message);
                 MessageBox.Show("Не удалось загрузить список студентов: " + ex.Message, "Ошибка", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
@@ -63,8 +71,12 @@ namespace AttendanceDesktop.Pages
 
         private async void FilterChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (!IsLoaded)
+            if (!IsLoaded || _isInitializing)
                 return;
+
+            string group = GroupComboBox.SelectedItem as string;
+            int? idLesson = GetSelectedLessonId();
+            ActionLogger.Add("Фильтр", "Выбрана группа «" + (group ?? "—") + "», пара №" + (idLesson.HasValue ? idLesson.Value.ToString() : "—"));
 
             await RefreshAttendanceGridAsync();
         }
@@ -149,7 +161,9 @@ namespace AttendanceDesktop.Pages
                         recordsByStudent[rec.IdStudent] = rec;
                     }
                 }
-                catch{}
+                catch
+                {
+                }
             }
 
             List<AttendanceRowView> rows = new List<AttendanceRowView>();
@@ -221,18 +235,22 @@ namespace AttendanceDesktop.Pages
                     PopulateGroups();
                 }
 
+                string group = GroupComboBox.SelectedItem as string;
                 List<int> studentIds = GetStudentsForSelectedGroup()
                     .Select(s => s.Id)
                     .ToList();
 
                 if (studentIds.Count == 0)
                 {
+                    ActionLogger.Add("Внимание", "Попытка создать QR для пустой группы «" + (group ?? "—") + "»");
                     MessageBox.Show("В выбранной группе нет студентов.", "Внимание", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
 
                 int currentLessonId = idLesson.Value;
                 QrGenerateResponse qr = await _api.StartLessonAsync(currentLessonId, studentIds);
+
+                ActionLogger.Add("QR-код", "Запущена пара №" + currentLessonId + " для группы «" + group + "» (студентов: " + studentIds.Count + "), создан общий QR на 60 сек");
 
                 if (_qrWindow == null || !_qrWindow.IsLoaded)
                     _qrWindow = new QrWindow();
@@ -246,19 +264,27 @@ namespace AttendanceDesktop.Pages
                     {
                         QrCheckResponse check = await _api.CreateCheckQrAsync(currentLessonId, null, checkedIds);
                         if (check == null)
+                        {
+                            ActionLogger.Add("Проверка", "Выборочная проверка на паре №" + currentLessonId + " завершена (все присутствующие проверены)");
                             return null;
+                        }
 
                         checkedIds.Add(check.IdTargetStudent);
                         StudentItemDto target = _allStudents.FirstOrDefault(s => s.Id == check.IdTargetStudent);
+                        string targetName = target != null ? target.FullName : ("Студент #" + check.IdTargetStudent);
+
+                        ActionLogger.Add("Проверка", "Создан случайный QR (30 сек) для студента: " + targetName);
+
                         return new CheckQrInfo
                         {
                             Token = check.Token,
-                            StudentName = target != null ? target.FullName : ("Студент #" + check.IdTargetStudent)
+                            StudentName = targetName
                         };
                     },
                     async (expiredToken) =>
                     {
                         await _api.FinishCheckAsync(expiredToken);
+                        ActionLogger.Add("Проверка", "Истекло 30 сек для проверочного QR, статусы обновлены");
                         await RefreshAttendanceGridAsync();
                     });
 
@@ -267,6 +293,7 @@ namespace AttendanceDesktop.Pages
             }
             catch (Exception ex)
             {
+                ActionLogger.Add("Ошибка", "Ошибка при создании общего QR: " + ex.Message);
                 MessageBox.Show("Ошибка связи с сервером: " + ex.Message, "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
@@ -291,6 +318,8 @@ namespace AttendanceDesktop.Pages
 
                 QrCheckResponse check = await _api.CreateCheckQrAsync(idLesson.Value, selectedRow.IdStudent);
 
+                ActionLogger.Add("Ручной QR", "Создан персональный QR (30 сек) для студента: " + selectedRow.FullName + " (пара №" + idLesson.Value + ")");
+
                 if (_qrWindow == null || !_qrWindow.IsLoaded)
                     _qrWindow = new QrWindow();
 
@@ -301,6 +330,7 @@ namespace AttendanceDesktop.Pages
             }
             catch (Exception ex)
             {
+                ActionLogger.Add("Ошибка", "Ошибка при создании ручного QR: " + ex.Message);
                 MessageBox.Show("Не удалось создать код для студента: " + ex.Message, "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
@@ -314,8 +344,20 @@ namespace AttendanceDesktop.Pages
                 return;
             }
 
+            ActionLogger.Add("Ведомость", "Открыта недельная ведомость для группы «" + group + "»");
             WeeklyAttendanceWindow window = new WeeklyAttendanceWindow(group);
             window.Show();
+        }
+
+        private void LogsButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_logsWindow == null || !_logsWindow.IsLoaded)
+            {
+                _logsWindow = new LogsWindow();
+            }
+
+            _logsWindow.Show();
+            _logsWindow.Activate();
         }
     }
 }
