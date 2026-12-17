@@ -74,6 +74,7 @@
     <Compile Include="Context\ApiContext.cs" />
     <Compile Include="Context\AuthContext.cs" />
     <Compile Include="Context\EmployeeIntegrationContext.cs" />
+    <Compile Include="Context\ScheduleApiContext.cs" />
     <Compile Include="MainWindow.xaml.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
       <SubType>Code</SubType>

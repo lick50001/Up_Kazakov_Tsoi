@@ -19,6 +19,20 @@ namespace AttendanceDesktop.Pages
         public string Time { get; set; }
     }
 
+    public class LessonPairOption
+    {
+        public int LessonId { get; set; }
+        public string PairText { get; set; }
+        public string DisciplineName { get; set; }
+        public string TeacherName { get; set; }
+        public string RoomNumber { get; set; }
+
+        public override string ToString()
+        {
+            return PairText;
+        }
+    }
+
     public partial class MainPage : Page
     {
         private const string NoGroupLabel = "Без группы";
@@ -26,8 +40,11 @@ namespace AttendanceDesktop.Pages
         private QrWindow _qrWindow;
         private LogsWindow _logsWindow;
         private bool _isInitializing = true;
+        private bool _isUpdatingPairs = false;
         private List<StudentItemDto> _allStudents = new List<StudentItemDto>();
+        private List<ScheduleLessonItem> _allScheduleLessons = new List<ScheduleLessonItem>();
         private readonly ApiContext _api = new ApiContext();
+        private readonly ScheduleApiContext _scheduleApi = new ScheduleApiContext();
         private readonly DispatcherTimer _refreshTimer = new DispatcherTimer();
 
         public MainPage()
@@ -36,8 +53,8 @@ namespace AttendanceDesktop.Pages
             Loaded += MainPage_Loaded;
             Unloaded += MainPage_Unloaded;
 
-            GroupComboBox.SelectionChanged += FilterChanged;
-            PairComboBox.SelectionChanged += FilterChanged;
+            GroupComboBox.SelectionChanged += GroupComboBox_SelectionChanged;
+            PairComboBox.SelectionChanged += PairComboBox_SelectionChanged;
 
             _refreshTimer.Interval = TimeSpan.FromSeconds(3);
             _refreshTimer.Tick += async (s, e) => await RefreshAttendanceGridAsync();
@@ -48,18 +65,24 @@ namespace AttendanceDesktop.Pages
             try
             {
                 _isInitializing = true;
-                ActionLogger.Add("Система", "Открыта главная страница, загрузка списка студентов...");
+                ActionLogger.Add("Система", "Открыта главная страница, загрузка студентов и расписания...");
+
                 _allStudents = await _api.GetStudentsAsync();
+                _allScheduleLessons = await _scheduleApi.GetScheduleLessonsAsync();
+
                 PopulateGroups();
+                PopulatePairsForSelectedGroup();
+                UpdateLessonInfoUi();
+
                 _isInitializing = false;
 
-                ActionLogger.Add("Система", "Загружено студентов: " + _allStudents.Count);
+                ActionLogger.Add("Система", "Загружено студентов: " + _allStudents.Count + ", записей расписания: " + _allScheduleLessons.Count);
                 await RefreshAttendanceGridAsync();
             }
             catch (Exception ex)
             {
                 _isInitializing = false;
-                ActionLogger.Add("Ошибка", "Не удалось загрузить студентов: " + ex.Message);
+                ActionLogger.Add("Ошибка", "Не удалось загрузить данные: " + ex.Message);
                 MessageBox.Show("Не удалось загрузить список студентов: " + ex.Message, "Ошибка", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
@@ -69,14 +92,33 @@ namespace AttendanceDesktop.Pages
             _refreshTimer.Stop();
         }
 
-        private async void FilterChanged(object sender, SelectionChangedEventArgs e)
+        private async void GroupComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!IsLoaded || _isInitializing)
                 return;
 
+            PopulatePairsForSelectedGroup();
+            UpdateLessonInfoUi();
+
             string group = GroupComboBox.SelectedItem as string;
-            int? idLesson = GetSelectedLessonId();
-            ActionLogger.Add("Фильтр", "Выбрана группа «" + (group ?? "—") + "», пара №" + (idLesson.HasValue ? idLesson.Value.ToString() : "—"));
+            LessonPairOption pair = PairComboBox.SelectedItem as LessonPairOption;
+            ActionLogger.Add("Фильтр", "Выбрана группа «" + (group ?? "—") + "», " + (pair != null ? pair.PairText : "пара не выбрана"));
+
+            await RefreshAttendanceGridAsync();
+        }
+
+        private async void PairComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || _isInitializing || _isUpdatingPairs)
+                return;
+
+            UpdateLessonInfoUi();
+
+            LessonPairOption pair = PairComboBox.SelectedItem as LessonPairOption;
+            if (pair != null)
+            {
+                ActionLogger.Add("Фильтр", "Выбрана пара: " + pair.PairText + " (" + pair.TeacherName + ")");
+            }
 
             await RefreshAttendanceGridAsync();
         }
@@ -102,6 +144,87 @@ namespace AttendanceDesktop.Pages
             }
         }
 
+        private void PopulatePairsForSelectedGroup()
+        {
+            _isUpdatingPairs = true;
+            try
+            {
+                string group = GroupComboBox.SelectedItem as string;
+                List<ScheduleLessonItem> matched = new List<ScheduleLessonItem>();
+
+                if (!string.IsNullOrWhiteSpace(group) && group != NoGroupLabel)
+                {
+                    matched = _allScheduleLessons
+                        .Where(l => !string.IsNullOrWhiteSpace(l.GroupName) &&
+                                    string.Equals(l.GroupName.Trim(), group.Trim(), StringComparison.OrdinalIgnoreCase))
+                        .OrderBy(l => l.NumberPair)
+                        .ToList();
+                }
+
+                List<LessonPairOption> options = new List<LessonPairOption>();
+
+                if (matched.Count > 0)
+                {
+                    foreach (ScheduleLessonItem item in matched)
+                    {
+                        string shortTitle = !string.IsNullOrWhiteSpace(item.DisciplineCode)
+                            ? item.DisciplineCode
+                            : item.DisciplineName;
+
+                        options.Add(new LessonPairOption
+                        {
+                            LessonId = item.NumberPair > 0 ? item.NumberPair : item.ScheduleId,
+                            PairText = item.NumberPair + " пара — " + shortTitle,
+                            DisciplineName = string.IsNullOrWhiteSpace(item.DisciplineCode)
+                                ? item.DisciplineName
+                                : (item.DisciplineCode + " " + item.DisciplineName),
+                            TeacherName = item.TeacherName,
+                            RoomNumber = item.RoomNumber
+                        });
+                    }
+                }
+                else
+                {
+                    for (int i = 1; i <= 5; i++)
+                    {
+                        options.Add(new LessonPairOption
+                        {
+                            LessonId = i,
+                            PairText = i + " пара",
+                            DisciplineName = "Не указана в расписании",
+                            TeacherName = "—",
+                            RoomNumber = "—"
+                        });
+                    }
+                }
+
+                PairComboBox.ItemsSource = options;
+                if (options.Count > 0)
+                {
+                    PairComboBox.SelectedIndex = 0;
+                }
+            }
+            finally
+            {
+                _isUpdatingPairs = false;
+            }
+        }
+
+        private void UpdateLessonInfoUi()
+        {
+            LessonPairOption pair = PairComboBox.SelectedItem as LessonPairOption;
+            if (pair == null)
+            {
+                LessonInfoTextBlock.Text = "Дисциплина: —   |   Преподаватель:— ";
+                return;
+            }
+
+            LessonInfoTextBlock.Text = string.Format(
+                "Дисциплина: {0}   |   Преподаватель: {1} ",
+                pair.DisciplineName,
+                pair.TeacherName);
+        }
+
         private List<StudentItemDto> GetStudentsForSelectedGroup()
         {
             string group = GroupComboBox.SelectedItem as string;
@@ -125,15 +248,11 @@ namespace AttendanceDesktop.Pages
 
         private int? GetSelectedLessonId()
         {
-            ComboBoxItem selectedPair = PairComboBox.SelectedItem as ComboBoxItem;
-            if (selectedPair == null)
+            LessonPairOption option = PairComboBox.SelectedItem as LessonPairOption;
+            if (option == null)
                 return null;
 
-            int idLesson;
-            if (int.TryParse(selectedPair.Content.ToString(), out idLesson))
-                return idLesson;
-
-            return null;
+            return option.LessonId;
         }
 
         private async Task RefreshAttendanceGridAsync()
@@ -233,9 +352,12 @@ namespace AttendanceDesktop.Pages
                 {
                     _allStudents = await _api.GetStudentsAsync();
                     PopulateGroups();
+                    PopulatePairsForSelectedGroup();
+                    UpdateLessonInfoUi();
                 }
 
                 string group = GroupComboBox.SelectedItem as string;
+                LessonPairOption selectedPair = PairComboBox.SelectedItem as LessonPairOption;
                 List<int> studentIds = GetStudentsForSelectedGroup()
                     .Select(s => s.Id)
                     .ToList();
@@ -250,7 +372,11 @@ namespace AttendanceDesktop.Pages
                 int currentLessonId = idLesson.Value;
                 QrGenerateResponse qr = await _api.StartLessonAsync(currentLessonId, studentIds);
 
-                ActionLogger.Add("QR-код", "Запущена пара №" + currentLessonId + " для группы «" + group + "» (студентов: " + studentIds.Count + "), создан общий QR на 60 сек");
+                string subjectDetails = selectedPair != null
+                    ? (selectedPair.DisciplineName + ", преп. " + selectedPair.TeacherName)
+                    : ("пара №" + currentLessonId);
+
+                ActionLogger.Add("QR-код", "Запущена пара №" + currentLessonId + " («" + subjectDetails + "») для группы «" + group + "», создан общий QR на 60 сек");
 
                 if (_qrWindow == null || !_qrWindow.IsLoaded)
                     _qrWindow = new QrWindow();
