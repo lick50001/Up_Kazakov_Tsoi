@@ -5,7 +5,7 @@
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
       xmlns:local="clr-namespace:AttendanceDesktop.Pages"
       mc:Ignorable="d" 
-      d:DesignHeight="450" d:DesignWidth="820"
+      d:DesignHeight="450" d:DesignWidth="860"
       Title="Учёт посещаемости" Background="#F3F4F6" FontFamily="Segoe UI">
     <Grid Margin="20">
         <Grid.RowDefinitions>
@@ -13,7 +13,6 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Верхняя панель управления -->
         <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,0,16">
             <Grid>
                 <Grid.RowDefinitions>
@@ -24,10 +23,10 @@
                 <Grid Grid.Row="0">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Text="Группа:" FontSize="13" FontWeight="Medium" Foreground="#374151" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <ComboBox x:Name="GroupComboBox" Width="107" Height="36" FontSize="14" Foreground="#111827" VerticalContentAlignment="Center" Margin="0,0,14,0" />
+                        <ComboBox x:Name="GroupComboBox" Width="120" Height="36" FontSize="14" Foreground="#111827" VerticalContentAlignment="Center" Margin="0,0,14,0" />
 
                         <TextBlock Text="Пара:" FontSize="13" FontWeight="Medium" Foreground="#374151" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <ComboBox x:Name="PairComboBox" Width="101" Height="36" FontSize="14" Foreground="#111827" VerticalContentAlignment="Center" />
+                        <ComboBox x:Name="PairComboBox" Width="129" Height="36" FontSize="14" Foreground="#111827" VerticalContentAlignment="Center" />
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -57,10 +56,12 @@
                     </StackPanel>
                 </Grid>
 
-                <!-- Строка с данными из StudyBD API -->
                 <Border Grid.Row="1" Margin="0,12,0,0" Padding="10,7" Background="#F9FAFB" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="6">
                     <TextBlock x:Name="LessonInfoTextBlock"
-                               Text="Дисциплина: —   |   Преподаватель: —"
+                               Text="ID пары: —   |   Дисципли
+
+
+на: —   |   Преподаватель: —"
                                FontSize="13"
                                Foreground="#374151"
                                TextTrimming="CharacterEllipsis" />
@@ -68,7 +69,6 @@
             </Grid>
         </Border>
 
-        <!-- Основная область ведомости -->
         <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="12" Padding="18">
             <Grid>
                 <Grid.RowDefinitions>

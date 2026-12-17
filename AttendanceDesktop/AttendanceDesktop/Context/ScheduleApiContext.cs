@@ -39,12 +39,6 @@ namespace AttendanceDesktop.Context
         }
     }
 
-    public class StudyRoomDto
-    {
-        public int Id { get; set; }
-        public string Number { get; set; }
-    }
-
     public class StudyTeacherSubjectDto
     {
         public int Id { get; set; }
@@ -54,14 +48,6 @@ namespace AttendanceDesktop.Context
         public StudyDisciplineDto Disciplines { get; set; }
         public StudyTeacherDto Teacher { get; set; }
         public StudyGroupDto Group { get; set; }
-    }
-
-    public class StudyScheduleRoomDto
-    {
-        public int Id { get; set; }
-        public int RoomId { get; set; }
-        public int ScheduleId { get; set; }
-        public StudyRoomDto Room { get; set; }
     }
 
     public class StudyScheduleTeacherDto
@@ -78,7 +64,6 @@ namespace AttendanceDesktop.Context
         public int NumberPair { get; set; }
         public int DayOfWeek { get; set; }
         public DateTime? Date { get; set; }
-        public List<StudyScheduleRoomDto> ScheduleRooms { get; set; }
         public List<StudyScheduleTeacherDto> ScheduleTeachers { get; set; }
     }
 
@@ -93,12 +78,11 @@ namespace AttendanceDesktop.Context
         public string DisciplineName { get; set; }
         public string DisciplineCode { get; set; }
         public string TeacherName { get; set; }
-        public string RoomNumber { get; set; }
     }
 
     public class ScheduleApiContext
     {
-        private const string BaseUrl = "https://localhost:7079/";
+        private const string BaseUrl = "https://lr78rpj4-7079.euw.devtunnels.ms/";
         private readonly HttpClient _httpClient;
 
         static ScheduleApiContext()
@@ -114,6 +98,7 @@ namespace AttendanceDesktop.Context
                 BaseAddress = new Uri(BaseUrl),
                 Timeout = TimeSpan.FromSeconds(10)
             };
+            _httpClient.DefaultRequestHeaders.Add("X-Tunnel-Skip-AntiPhishing-Page", "true");
         }
 
         public static string NormalizeGroupName(string raw)
@@ -128,6 +113,7 @@ namespace AttendanceDesktop.Context
             {
                 if (ch == ' ' || ch == '-' || ch == '–' || ch == '—' || ch == '_')
                     continue;
+
                 switch (ch)
                 {
                     case 'A': sb.Append('А'); break;
@@ -170,16 +156,15 @@ namespace AttendanceDesktop.Context
             }
         }
 
-        public async Task<List<ScheduleLessonItem>>GetScheduleLessonsAsync()
+        public async Task<List<ScheduleLessonItem>> GetScheduleLessonsAsync()
         {
             Task<List<StudyScheduleDto>> schedulesTask = GetListSafeAsync<StudyScheduleDto>("api/Schedule");
             Task<List<StudyTeacherSubjectDto>> linksTask = GetListSafeAsync<StudyTeacherSubjectDto>("api/TeacherSubjects");
             Task<List<StudyDisciplineDto>> disciplinesTask = GetListSafeAsync<StudyDisciplineDto>("api/Disciplines");
             Task<List<StudyTeacherDto>> teachersTask = GetListSafeAsync<StudyTeacherDto>("api/Teacher");
             Task<List<StudyGroupDto>> groupsTask = GetListSafeAsync<StudyGroupDto>("api/Group");
-            Task<List<StudyRoomDto>>roomsTask = GetListSafeAsync<StudyRoomDto>("api/Rooms");
 
-            await Task.WhenAll(schedulesTask, linksTask, disciplinesTask, teachersTask, groupsTask, roomsTask);
+            await Task.WhenAll(schedulesTask, linksTask, disciplinesTask, teachersTask, groupsTask);
 
             List<StudyScheduleDto> schedules = schedulesTask.Result;
             List<StudyTeacherSubjectDto> links = linksTask.Result;
@@ -188,11 +173,13 @@ namespace AttendanceDesktop.Context
             Dictionary<int, StudyDisciplineDto> disciplinesById = BuildMap(disciplinesTask.Result, x => x.Id);
             Dictionary<int, StudyTeacherDto> teachersById = BuildMap(teachersTask.Result, x => x.Id);
             Dictionary<int, StudyGroupDto> groupsById = BuildMap(groupsTask.Result, x => x.Id);
-            Dictionary<int, StudyRoomDto> roomsById = BuildMap(roomsTask.Result, x => x.Id);
 
-            ActionLogger.Add("Расписание", string.Format(
-                "Получено из StudyBD: Schedule={0}, TeacherSubjects={1}, Groups={2}, Disciplines={3}, Teachers={4}",
-                schedules.Count, links.Count, groupsById.Count, disciplinesById.Count, teachersById.Count));
+            ActionLogger.Add("Расписание",
+                "Получено из StudyBD: Schedule=" + schedules.Count +
+                ", TeacherSubjects=" + links.Count +
+                ", Groups=" + groupsById.Count +
+                ", Disciplines=" + disciplinesById.Count +
+                ", Teachers=" + teachersById.Count);
 
             List<ScheduleLessonItem> result = new List<ScheduleLessonItem>();
             HashSet<int> usedTeacherSubjectIds = new HashSet<int>();
@@ -201,8 +188,6 @@ namespace AttendanceDesktop.Context
             {
                 if (sch.ScheduleTeachers == null || sch.ScheduleTeachers.Count == 0)
                     continue;
-
-                string roomNumber = ResolveRoomNumber(sch, roomsById);
 
                 foreach (StudyScheduleTeacherDto st in sch.ScheduleTeachers)
                 {
@@ -214,12 +199,10 @@ namespace AttendanceDesktop.Context
                         continue;
 
                     usedTeacherSubjectIds.Add(link.Id);
-                    ScheduleLessonItem item = BuildLessonItem(link, sch.Id, sch.NumberPair, roomNumber, disciplinesById, teachersById, groupsById);
+                    ScheduleLessonItem item = BuildLessonItem(link, sch.Id, sch.NumberPair, disciplinesById, teachersById, groupsById);
                     item.DayOfWeek = sch.DayOfWeek;
                     item.Date = sch.Date;
-                    item.IsFromSchedule = true;
-
-                    if (!string.IsNullOrWhiteSpace(item.GroupName))
+                    item.IsFromSchedule = true; if (!string.IsNullOrWhiteSpace(item.GroupName))
                         result.Add(item);
                 }
             }
@@ -238,7 +221,7 @@ namespace AttendanceDesktop.Context
                 if (usedTeacherSubjectIds.Contains(link.Id))
                     continue;
 
-                ScheduleLessonItem item = BuildLessonItem(link, link.Id, 0, "—", disciplinesById, teachersById, groupsById);
+                ScheduleLessonItem item = BuildLessonItem(link, link.Id, 0, disciplinesById, teachersById, groupsById);
                 item.IsFromSchedule = false;
 
                 if (string.IsNullOrWhiteSpace(item.GroupName))
@@ -269,7 +252,6 @@ namespace AttendanceDesktop.Context
             StudyTeacherSubjectDto link,
             int scheduleId,
             int numberPair,
-            string roomNumber,
             Dictionary<int, StudyDisciplineDto> disciplinesById,
             Dictionary<int, StudyTeacherDto> teachersById,
             Dictionary<int, StudyGroupDto> groupsById)
@@ -293,8 +275,7 @@ namespace AttendanceDesktop.Context
                 GroupName = group != null && group.Name != null ? group.Name.Trim() : "",
                 DisciplineName = disc != null && !string.IsNullOrWhiteSpace(disc.Name) ? disc.Name.Trim() : "Без дисциплины",
                 DisciplineCode = disc != null && disc.Code != null ? disc.Code.Trim() : "",
-                TeacherName = teacher != null && !string.IsNullOrWhiteSpace(teacher.GetFullName()) ? teacher.GetFullName() : "Преподаватель не указан",
-                RoomNumber = roomNumber
+                TeacherName = teacher != null && !string.IsNullOrWhiteSpace(teacher.GetFullName()) ? teacher.GetFullName() : "Преподаватель не указан"
             };
         }
 
@@ -308,25 +289,6 @@ namespace AttendanceDesktop.Context
                     map[key] = item;
             }
             return map;
-        }
-
-        private string ResolveRoomNumber(StudyScheduleDto sch, Dictionary<int, StudyRoomDto> roomsById)
-        {
-            if (sch.ScheduleRooms == null || sch.ScheduleRooms.Count == 0)
-                return "—";
-
-            List<string> numbers = new List<string>();
-            foreach (StudyScheduleRoomDto sr in sch.ScheduleRooms)
-            {
-                StudyRoomDto room = sr.Room;
-                if (room == null)
-                    roomsById.TryGetValue(sr.RoomId, out room);
-
-                if (room != null && !string.IsNullOrWhiteSpace(room.Number))
-                    numbers.Add(room.Number.Trim());
-            }
-
-            return numbers.Count > 0 ? string.Join(", ", numbers) : "—";
         }
     }
 }

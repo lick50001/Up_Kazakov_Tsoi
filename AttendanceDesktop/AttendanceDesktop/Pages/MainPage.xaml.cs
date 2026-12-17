@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using AttendanceDesktop.Context;
 using AttendanceDesktop.Models;
+using AttendanceDesktop.Pages;
 using static AttendanceDesktop.Context.ApiContext;
 
 namespace AttendanceDesktop.Pages
@@ -27,7 +28,6 @@ namespace AttendanceDesktop.Pages
         public string PairText { get; set; }
         public string DisciplineName { get; set; }
         public string TeacherName { get; set; }
-        public string RoomNumber { get; set; }
 
         public override string ToString()
         {
@@ -197,8 +197,7 @@ namespace AttendanceDesktop.Pages
                             DisciplineName = string.IsNullOrWhiteSpace(item.DisciplineCode)
                                 ? item.DisciplineName
                                 : (item.DisciplineCode + " " + item.DisciplineName),
-                            TeacherName = item.TeacherName,
-                            RoomNumber = item.RoomNumber
+                            TeacherName = item.TeacherName
                         });
                     }
                 }
@@ -213,18 +212,17 @@ namespace AttendanceDesktop.Pages
                             DateText = "—",
                             PairText = i + " пара",
                             DisciplineName = "Не указана в расписании",
-                            TeacherName = "—",
-                            RoomNumber = "—"
+                            TeacherName = "—"
                         });
-                    }
-                }
-
-                PairComboBox.ItemsSource = options;
-                if (options.Count > 0)
-                {
-                    PairComboBox.SelectedIndex = 0;
                 }
             }
+
+                PairComboBox.ItemsSource = options;
+            if (options.Count > 0)
+            {
+                PairComboBox.SelectedIndex = 0;
+            }
+        }
             finally
             {
                 _isUpdatingPairs = false;
@@ -236,16 +234,14 @@ namespace AttendanceDesktop.Pages
             LessonPairOption pair = PairComboBox.SelectedItem as LessonPairOption;
             if (pair == null)
             {
-                LessonInfoTextBlock.Text = "ID пары: —   |   Дисциплина: —   |   Преподаватель: -";
+                LessonInfoTextBlock.Text = "ID пары: —   |   Дисциплина: —   |   Преподаватель: —";
                 return;
             }
 
-            LessonInfoTextBlock.Text = string.Format(
-                "ID пары: {0} ({1})   |   Дисциплина: {2}   |   Преподаватель: {3}}",
-                pair.LessonId,
-                pair.DateText,
-                pair.DisciplineName,
-                pair.TeacherName);
+            LessonInfoTextBlock.Text =
+                "ID пары: " + pair.LessonId + " (" + (pair.DateText ?? "—") + ")" +
+                "   |   Дисциплина: " + (pair.DisciplineName ?? "—") +
+                "   |   Преподаватель: " + (pair.TeacherName ?? "—");
         }
 
         private List<StudentItemDto> GetStudentsForSelectedGroup()
@@ -367,7 +363,7 @@ namespace AttendanceDesktop.Pages
                 int? idLesson = GetSelectedLessonId();
                 if (!idLesson.HasValue)
                 {
-                    MessageBox.Show("Выберите номер пары.", "Внимание", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBox.Show("Выберите пару.", "Внимание", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
 
@@ -397,9 +393,9 @@ namespace AttendanceDesktop.Pages
 
                 string subjectDetails = selectedPair != null
                     ? (selectedPair.DisciplineName + ", преп. " + selectedPair.TeacherName)
-                    : ("пара №" + currentLessonId);
+                    : ("пара #" + currentLessonId);
 
-                ActionLogger.Add("QR-код", "Запущена пара №" + currentLessonId + " («" + subjectDetails + "») для группы «" + group + "», создан общий QR на 60 сек");
+                ActionLogger.Add("QR-код", "Запущена пара #" + currentLessonId + " («" + subjectDetails + "») для группы «" + group + "», создан общий QR на 60 сек");
 
                 if (_qrWindow == null || !_qrWindow.IsLoaded)
                     _qrWindow = new QrWindow();
@@ -411,16 +407,15 @@ namespace AttendanceDesktop.Pages
                     qr.Token,
                     async () =>
                     {
-                        QrCheckResponse check = await _api.CreateCheckQrAsync(currentLessonId, null, checkedIds);
-                        if (check == null)
-                        {
-                            ActionLogger.Add("Проверка", "Выборочная проверка на паре №" + currentLessonId + " завершена (все присутствующие проверены)");
-                            return null;
-                        }
+                    QrCheckResponse check = await _api.CreateCheckQrAsync(currentLessonId, null, checkedIds);
+                    if (check == null)
+                    {
+                        ActionLogger.Add("Проверка", "Выборочная проверка на паре #" + currentLessonId + " завершена (все присутствующие проверены)");
+                        return null;
+                    }
 
-                        checkedIds.Add(check.IdTargetStudent);
-                        StudentItemDto target = _allStudents.FirstOrDefault(s => s.Id == check.IdTargetStudent);
-                        string targetName = target != null ? target.FullName : ("Студент #" + check.IdTargetStudent);
+                    checkedIds.Add(check.IdTargetStudent);
+                    StudentItemDto target = _allStudents.FirstOrDefault(s => s.Id == check.IdTargetStudent); string targetName = target != null ? target.FullName : ("Студент #" + check.IdTargetStudent);
 
                         ActionLogger.Add("Проверка", "Создан случайный QR (30 сек) для студента: " + targetName);
 
@@ -430,12 +425,12 @@ namespace AttendanceDesktop.Pages
                             StudentName = targetName
                         };
                     },
-                    async (expiredToken) =>
-                    {
-                        await _api.FinishCheckAsync(expiredToken);
-                        ActionLogger.Add("Проверка", "Истекло 30 сек для проверочного QR, статусы обновлены");
-                        await RefreshAttendanceGridAsync();
-                    });
+                            async (expiredToken) =>
+                            {
+                                await _api.FinishCheckAsync(expiredToken);
+                                ActionLogger.Add("Проверка", "Истекло 30 сек для проверочного QR, статусы обновлены");
+                                await RefreshAttendanceGridAsync();
+                            });
 
                 await RefreshAttendanceGridAsync();
                 _refreshTimer.Start();
@@ -461,13 +456,13 @@ namespace AttendanceDesktop.Pages
                 int? idLesson = GetSelectedLessonId();
                 if (!idLesson.HasValue)
                 {
-                    MessageBox.Show("Выберите номер пары.", "Внимание", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBox.Show("Выберите пару.", "Внимание", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
 
                 QrCheckResponse check = await _api.CreateCheckQrAsync(idLesson.Value, selectedRow.IdStudent);
 
-                ActionLogger.Add("Ручной QR", "Создан персональный QR (30 сек) для студента: " + selectedRow.FullName + " (пара №" + idLesson.Value + ")");
+                ActionLogger.Add("Ручной QR", "Создан персональный QR (30 сек) для студента: " + selectedRow.FullName + " (пара #" + idLesson.Value + ")");
 
                 if (_qrWindow == null || !_qrWindow.IsLoaded)
                     _qrWindow = new QrWindow();
