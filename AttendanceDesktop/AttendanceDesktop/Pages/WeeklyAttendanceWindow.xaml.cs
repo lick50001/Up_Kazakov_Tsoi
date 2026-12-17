@@ -78,13 +78,22 @@ namespace AttendanceDesktop.Pages
                 PrevWeekButton.IsEnabled = false;
                 NextWeekButton.IsEnabled = false;
 
-                Task<List<StudentItemDto>> studentsTask = _api.GetStudentsAsync();
-                Task<List<ScheduleLessonItem>> scheduleTask = _scheduleApi.GetScheduleLessonsAsync();
+                Task < List < StudentItemDto>> studentsTask = _api.GetStudentsAsync();
+                Task < List < ScheduleLessonItem>> scheduleTask = _scheduleApi.GetScheduleLessonsAsync();
 
                 await Task.WhenAll(studentsTask, scheduleTask);
 
                 List<StudentItemDto> allStudents = studentsTask.Result ?? new List<StudentItemDto>();
                 List<ScheduleLessonItem> allLessons = scheduleTask.Result ?? new List<ScheduleLessonItem>();
+
+                // Фильтруем по текущему преподавателю, если выполнен вход
+                if (TeacherSession.IsLoggedIn)
+                {
+                    int teacherId = TeacherSession.CurrentTeacher.Id;
+                    allLessons = allLessons
+                        .Where(l => l.TeacherId == teacherId)
+                        .ToList();
+                }
 
                 if (_groupName == NoGroupLabel)
                 {
@@ -125,7 +134,7 @@ namespace AttendanceDesktop.Pages
                     .ToList();
 
                 _recordsByLessonId = new Dictionary<int, List<AttendanceRecordDto>>();
-                List<Task<KeyValuePair<int, List<AttendanceRecordDto>>>> tasks =
+                List < Task < KeyValuePair < int, List < AttendanceRecordDto>>>> tasks =
                     new List<Task<KeyValuePair<int, List<AttendanceRecordDto>>>>();
 
                 foreach (ScheduleLessonItem lesson in _allGroupLessons)
@@ -133,8 +142,8 @@ namespace AttendanceDesktop.Pages
                     tasks.Add(FetchLessonRecordsSafeAsync(lesson.ScheduleId));
                 }
 
-                KeyValuePair<int, List<AttendanceRecordDto>>[] fetched = await Task.WhenAll(tasks);
-                foreach (KeyValuePair<int, List<AttendanceRecordDto>> pair in fetched)
+                KeyValuePair < int, List < AttendanceRecordDto>>[] fetched = await Task.WhenAll(tasks);
+                foreach (KeyValuePair < int, List < AttendanceRecordDto>> pair in fetched)
                 {
                     _recordsByLessonId[pair.Key] = pair.Value;
                 }
@@ -182,9 +191,7 @@ namespace AttendanceDesktop.Pages
             for (int dayIndex = 0; dayIndex < 5; dayIndex++)
             {
                 DateTime dayDate = _currentWeekMonday.AddDays(dayIndex);
-                int apiDayNumber = dayIndex + 1;
-
-                List<ScheduleLessonItem> dayLessons = _allGroupLessons
+                int apiDayNumber = dayIndex + 1; List<ScheduleLessonItem> dayLessons = _allGroupLessons
                     .Where(l => (l.Date.HasValue && l.Date.Value.Date == dayDate) ||
                                 (!l.Date.HasValue && l.DayOfWeek == apiDayNumber))
                     .OrderBy(l => l.NumberPair)
@@ -219,7 +226,6 @@ namespace AttendanceDesktop.Pages
             }
 
             AttendanceTableGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
-
             for (int i = 0; i < slots.Count; i++)
             {
                 AttendanceTableGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
@@ -248,7 +254,6 @@ namespace AttendanceDesktop.Pages
             Grid.SetColumn(studentHeader, 0);
             AttendanceTableGrid.Children.Add(studentHeader);
 
-            // Строка 0: Дни недели Пн..Пт
             int colCursor = 1;
             for (int dayIndex = 0; dayIndex < 5; dayIndex++)
             {
@@ -275,11 +280,9 @@ namespace AttendanceDesktop.Pages
             for (int i = 0; i < slots.Count; i++)
             {
                 DayColumnSlot slot = slots[i];
-
-
-                string pairTitle = slot.Lesson != null
-                                    ? (slot.Lesson.NumberPair + " пара")
-                                    : "—";
+                string pairTitle = slot.Lesson!= null
+                    ? (slot.Lesson.NumberPair + " пара")
+                    : "—";
 
                 Border pairHeader = CreateCellBorder("#F9FAFB", new TextBlock
                 {
@@ -300,7 +303,7 @@ namespace AttendanceDesktop.Pages
                 AttendanceTableGrid.Children.Add(pairHeader);
             }
 
-            List<Dictionary<int, AttendanceRecordDto>> recordsBySlot = new List<Dictionary<int, AttendanceRecordDto>>();
+            List < Dictionary < int, AttendanceRecordDto>> recordsBySlot = new List<Dictionary<int, AttendanceRecordDto>>();
             foreach (DayColumnSlot slot in slots)
             {
                 Dictionary<int, AttendanceRecordDto> map = new Dictionary<int, AttendanceRecordDto>();
@@ -348,8 +351,8 @@ namespace AttendanceDesktop.Pages
 
                     TextBlock statusText = new TextBlock
                     {
-                        FontSize = 12,
-                        FontWeight = FontWeights.SemiBold,
+                        FontSize = 13,
+                        FontWeight = FontWeights.Bold,
                         VerticalAlignment = VerticalAlignment.Center,
                         HorizontalAlignment = HorizontalAlignment.Center
                     };
@@ -367,6 +370,8 @@ namespace AttendanceDesktop.Pages
                     };
 
                     Grid.SetRow(statusCell, row);
+
+
                     Grid.SetColumn(statusCell, cIndex + 1);
                     AttendanceTableGrid.Children.Add(statusCell);
                 }
@@ -430,12 +435,11 @@ namespace AttendanceDesktop.Pages
         {
             ContextMenu menu = new ContextMenu();
 
-            menu.Items.Add(CreateMenuItem("Есть (присутствует)", "present", cell, textBlock, manualKey, studentName, dayInfo));
-            menu.Items.Add(CreateMenuItem("Нет (пропуск)", "absent", cell, textBlock, manualKey, studentName, dayInfo));
-            menu.Items.Add(CreateMenuItem("Объяснительная", "excused", cell, textBlock, manualKey, studentName, dayInfo));
-            menu.Items.Add(CreateMenuItem("Опоздал", "late", cell, textBlock, manualKey, studentName, dayInfo));
+            menu.Items.Add(CreateMenuItem("Был (пусто)", "", cell, textBlock, manualKey, studentName, dayInfo));
             menu.Items.Add(new Separator());
-            menu.Items.Add(CreateMenuItem("Очистить", "", cell, textBlock, manualKey, studentName, dayInfo));
+            menu.Items.Add(CreateMenuItem("2 — Без объяснительной (красный)", "absent_no_excuse", cell, textBlock, manualKey, studentName, dayInfo));
+            menu.Items.Add(CreateMenuItem("2 — Неуважительная причина (жёлтый)", "absent_unexcused", cell, textBlock, manualKey, studentName, dayInfo));
+            menu.Items.Add(CreateMenuItem("2 — Уважительная причина (зелёный)", "absent_excused", cell, textBlock, manualKey, studentName, dayInfo));
 
             menu.PlacementTarget = cell;
             menu.IsOpen = true;
@@ -448,68 +452,64 @@ namespace AttendanceDesktop.Pages
             {
                 _manualStatuses[manualKey] = statusCode;
                 ApplyStatusStyle(cell, textBlock, statusCode);
-                ActionLogger.Add("Ведомость", studentName + " (" + dayInfo + "): статус-> " + (string.IsNullOrEmpty(statusCode) ? "очищен" : header));
+                ActionLogger.Add("Ведомость", studentName + " (" + dayInfo + "): " + header);
             };
             return item;
         }
 
         private string ResolveStatusFromRecord(AttendanceRecordDto rec)
         {
-            if (rec == null)
+            if (rec == null || string.IsNullOrWhiteSpace(rec.Status))
                 return "";
 
-            if (!string.IsNullOrWhiteSpace(rec.ExcuseStatus))
+            string status = rec.Status.Trim().ToLowerInvariant();
+            if (status == "present" || status == "late")
+                return "";
+
+            if (status == "excused")
+                return "absent_excused";
+
+            if (status == "absent")
             {
+                if (string.IsNullOrWhiteSpace(rec.ExcuseStatus))
+                    return "absent_no_excuse";
+
                 string excuse = rec.ExcuseStatus.Trim().ToLowerInvariant();
-                if (excuse != "rejected" && excuse != "отклонена" && excuse != "отказано")
-                    return "excused";
+                if (excuse == "none" || excuse == "нет" || excuse == "без объяснительной")
+                    return "absent_no_excuse";
+
+                if (excuse == "approved" || excuse == "valid" || excuse == "excused" || excuse == "respectful" ||
+                    excuse == "уважительная" || excuse == "одобрена" || excuse == "принята" || excuse == "подтверждена")
+                    return "absent_excused";
+
+                return "absent_unexcused";
             }
 
-            if (string.IsNullOrWhiteSpace(rec.Status))
-                return "";
-
-            switch (rec.Status.Trim().ToLowerInvariant())
-            {
-                case "present":
-                    return "present";
-                case "absent":
-                    return "absent";
-                case "late":
-                    return "late";
-                case "excused":
-                    return "excused";
-                default:
-                    return "";
-            }
+            return "";
         }
 
         private void ApplyStatusStyle(Border cell, TextBlock textBlock, string statusCode)
         {
             switch (statusCode)
             {
-                case "present":
-                    cell.Background = BrushFromHex("#BBF7D0");
-                    textBlock.Foreground = BrushFromHex("#166534");
-                    textBlock.Text = "Есть";
-                    break;
-                case "absent":
+                case "absent_no_excuse":
                     cell.Background = BrushFromHex("#FECACA");
                     textBlock.Foreground = BrushFromHex("#991B1B");
-                    textBlock.Text = "Нет";
+                    textBlock.Text = "2";
                     break;
-                case "excused":
-                    cell.Background = BrushFromHex("#BFDBFE");
-                    textBlock.Foreground = BrushFromHex("#1E40AF");
-                    textBlock.Text = "Ув.";
-                    break;
-                case "late":
+                case "absent_unexcused":
                     cell.Background = BrushFromHex("#FEF08A");
                     textBlock.Foreground = BrushFromHex("#854D0E");
-                    textBlock.Text = "Оп.";
+                    textBlock.Text = "2";
+                    break;
+                case "absent_excused":
+                    cell.Background = BrushFromHex("#BBF7D0");
+                    textBlock.Foreground = BrushFromHex("#166534");
+                    textBlock.Text = "2";
                     break;
                 default:
                     cell.Background = BrushFromHex("#FFFFFF");
-                    textBlock.Foreground = BrushFromHex("#9CA3AF");
+                    textBlock.Foreground = BrushFromHex("#111827");
                     textBlock.Text = "";
                     break;
             }

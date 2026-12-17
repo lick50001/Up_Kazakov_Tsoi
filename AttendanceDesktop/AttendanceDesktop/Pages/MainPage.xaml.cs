@@ -7,7 +7,6 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using AttendanceDesktop.Context;
 using AttendanceDesktop.Models;
-using AttendanceDesktop.Pages;
 using static AttendanceDesktop.Context.ApiContext;
 
 namespace AttendanceDesktop.Pages
@@ -44,7 +43,7 @@ namespace AttendanceDesktop.Pages
         private bool _isInitializing = true;
         private bool _isUpdatingPairs = false;
         private List<StudentItemDto> _allStudents = new List<StudentItemDto>();
-        private List<ScheduleLessonItem> _allScheduleLessons = new List<ScheduleLessonItem>();
+        private List<ScheduleLessonItem> _teacherLessons = new List<ScheduleLessonItem>();
         private readonly ApiContext _api = new ApiContext();
         private readonly ScheduleApiContext _scheduleApi = new ScheduleApiContext();
         private readonly DispatcherTimer _refreshTimer = new DispatcherTimer();
@@ -67,10 +66,27 @@ namespace AttendanceDesktop.Pages
             try
             {
                 _isInitializing = true;
-                ActionLogger.Add("Система", "Открыта главная страница, загрузка студентов и расписания...");
+
+                CurrentTeacherText.Text = TeacherSession.IsLoggedIn
+                    ? ("Преподаватель: " + TeacherSession.DisplayName)
+                    : "Преподаватель: не выбран (все группы)";
+
+                ActionLogger.Add("Система", "Загрузка студентов и расписания для: " + TeacherSession.DisplayName);
 
                 _allStudents = await _api.GetStudentsAsync();
-                _allScheduleLessons = await _scheduleApi.GetScheduleLessonsAsync();
+                List<ScheduleLessonItem> allLessons = await _scheduleApi.GetScheduleLessonsAsync();
+
+                if (TeacherSession.IsLoggedIn)
+                {
+                    int teacherId = TeacherSession.CurrentTeacher.Id;
+                    _teacherLessons = allLessons
+                        .Where(l => l.TeacherId == teacherId)
+                        .ToList();
+                }
+                else
+                {
+                    _teacherLessons = allLessons;
+                }
 
                 PopulateGroups();
                 PopulatePairsForSelectedGroup();
@@ -78,20 +94,34 @@ namespace AttendanceDesktop.Pages
 
                 _isInitializing = false;
 
-                ActionLogger.Add("Система", "Загружено студентов: " + _allStudents.Count + ", записей расписания: " + _allScheduleLessons.Count);
+                ActionLogger.Add("Система", "Доступно записей расписания преподавателя: " + _teacherLessons.Count);
                 await RefreshAttendanceGridAsync();
             }
             catch (Exception ex)
             {
                 _isInitializing = false;
                 ActionLogger.Add("Ошибка", "Не удалось загрузить данные: " + ex.Message);
-                MessageBox.Show("Не удалось загрузить список студентов: " + ex.Message, "Ошибка", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show("Не удалось загрузить данные: " + ex.Message, "Ошибка", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
 
         private void MainPage_Unloaded(object sender, RoutedEventArgs e)
         {
             _refreshTimer.Stop();
+        }
+
+        private void LogoutButton_Click(object sender, RoutedEventArgs e)
+        {
+
+
+            _refreshTimer.Stop();
+            ActionLogger.Add("Выход", "Преподаватель вышел: " + TeacherSession.DisplayName);
+            TeacherSession.Clear();
+
+            if (NavigationService != null)
+            {
+                NavigationService.Navigate(new Login());
+            }
         }
 
         private async void GroupComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -119,7 +149,7 @@ namespace AttendanceDesktop.Pages
             LessonPairOption pair = PairComboBox.SelectedItem as LessonPairOption;
             if (pair != null)
             {
-                ActionLogger.Add("Фильтр", "Выбрана пара: " + pair.PairText + " (" + pair.TeacherName + ")");
+                ActionLogger.Add("Фильтр", "Выбрана пара: " + pair.PairText);
             }
 
             await RefreshAttendanceGridAsync();
@@ -127,16 +157,50 @@ namespace AttendanceDesktop.Pages
 
         private void PopulateGroups()
         {
-            List<string> groups = _allStudents
-                .Where(s => !string.IsNullOrWhiteSpace(s.GroupName))
-                .Select(s => s.GroupName.Trim())
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(g => g)
-                .ToList();
+            List<string> groups = new List<string>();
 
-            if (_allStudents.Any(s => string.IsNullOrWhiteSpace(s.GroupName)))
+            if (TeacherSession.IsLoggedIn)
             {
-                groups.Add(NoGroupLabel);
+                // Берём только те группы, в которых у текущего преподавателя есть пары/предметы
+                Dictionary<string, string> normalizedToName = new Dictionary<string, string>();
+
+                foreach (ScheduleLessonItem lesson in _teacherLessons)
+                {
+                    string norm = ScheduleApiContext.NormalizeGroupName(lesson.GroupName);
+                    if (!string.IsNullOrWhiteSpace(norm) && !normalizedToName.ContainsKey(norm))
+                    {
+                        normalizedToName[norm] = lesson.GroupName.Trim();
+                    }
+                }
+
+                // Если группа есть в базе студентов, берём её точное отображаемое имя
+                foreach (StudentItemDto student in _allStudents)
+                {
+                    string norm = ScheduleApiContext.NormalizeGroupName(student.GroupName);
+                    if (!string.IsNullOrWhiteSpace(norm) && normalizedToName.ContainsKey(norm))
+                    {
+                        normalizedToName[norm] = student.GroupName.Trim();
+                    }
+                }
+
+                groups = normalizedToName.Values
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(g => g)
+                    .ToList();
+            }
+            else
+            {
+                groups = _allStudents
+                    .Where(s => !string.IsNullOrWhiteSpace(s.GroupName))
+                    .Select(s => s.GroupName.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(g => g)
+                    .ToList();
+
+                if (_allStudents.Any(s => string.IsNullOrWhiteSpace(s.GroupName)))
+                {
+                    groups.Add(NoGroupLabel);
+                }
             }
 
             GroupComboBox.ItemsSource = groups;
@@ -157,7 +221,7 @@ namespace AttendanceDesktop.Pages
 
                 if (!string.IsNullOrWhiteSpace(normalizedGroup) && group != NoGroupLabel)
                 {
-                    matched = _allScheduleLessons
+                    matched = _teacherLessons
                         .Where(l => ScheduleApiContext.NormalizeGroupName(l.GroupName) == normalizedGroup)
                         .ToList();
                 }
@@ -166,6 +230,8 @@ namespace AttendanceDesktop.Pages
                 List<ScheduleLessonItem> source = realSchedule.Count > 0 ? realSchedule : matched;
 
                 source = source
+                    .GroupBy(l => l.ScheduleId)
+                    .Select(g => g.First())
                     .OrderBy(l => l.Date ?? DateTime.MaxValue)
                     .ThenBy(l => l.NumberPair)
                     .ThenBy(l => l.ScheduleId)
@@ -173,56 +239,38 @@ namespace AttendanceDesktop.Pages
 
                 List<LessonPairOption> options = new List<LessonPairOption>();
 
-                if (source.Count > 0)
+                foreach (ScheduleLessonItem item in source)
                 {
-                    foreach (ScheduleLessonItem item in source)
+                    string shortTitle = !string.IsNullOrWhiteSpace(item.DisciplineCode)
+                        ? item.DisciplineCode
+                        : item.DisciplineName;
+
+                    string dateShort = item.Date.HasValue ? item.Date.Value.ToString("dd.MM") : "";
+                    string dateFull = item.Date.HasValue ? item.Date.Value.ToString("dd.MM.yyyy") : "—";
+
+                    string pairLabel = string.IsNullOrEmpty(dateShort)
+                        ? (item.NumberPair + " пара — " + shortTitle + " (#" + item.ScheduleId + ")")
+                        : (dateShort + " · " + item.NumberPair + " пара — " + shortTitle + " (#" + item.ScheduleId + ")");
+
+                    options.Add(new LessonPairOption
                     {
-                        string shortTitle = !string.IsNullOrWhiteSpace(item.DisciplineCode)
-                            ? item.DisciplineCode
-                            : item.DisciplineName;
-
-                        string dateShort = item.Date.HasValue ? item.Date.Value.ToString("dd.MM") : "";
-                        string dateFull = item.Date.HasValue ? item.Date.Value.ToString("dd.MM.yyyy") : "—";
-
-                        string pairLabel = string.IsNullOrEmpty(dateShort)
-                            ? (item.NumberPair + " пара — " + shortTitle + " (#" + item.ScheduleId + ")")
-                            : (dateShort + " · " + item.NumberPair + " пара — " + shortTitle + " (#" + item.ScheduleId + ")");
-
-                        options.Add(new LessonPairOption
-                        {
-                            LessonId = item.ScheduleId,
-                            NumberPair = item.NumberPair,
-                            DateText = dateFull,
-                            PairText = pairLabel,
-                            DisciplineName = string.IsNullOrWhiteSpace(item.DisciplineCode)
-                                ? item.DisciplineName
-                                : (item.DisciplineCode + " " + item.DisciplineName),
-                            TeacherName = item.TeacherName
-                        });
-                    }
+                        LessonId = item.ScheduleId,
+                        NumberPair = item.NumberPair,
+                        DateText = dateFull,
+                        PairText = pairLabel,
+                        DisciplineName = string.IsNullOrWhiteSpace(item.DisciplineCode)
+                            ? item.DisciplineName
+                            : (item.DisciplineCode + " " + item.DisciplineName),
+                        TeacherName = item.TeacherName
+                    });
                 }
-                else
-                {
-                    for (int i = 1; i <= 5; i++)
-                    {
-                        options.Add(new LessonPairOption
-                        {
-                            LessonId = i,
-                            NumberPair = i,
-                            DateText = "—",
-                            PairText = i + " пара",
-                            DisciplineName = "Не указана в расписании",
-                            TeacherName = "—"
-                        });
-                }
-            }
 
                 PairComboBox.ItemsSource = options;
-            if (options.Count > 0)
-            {
-                PairComboBox.SelectedIndex = 0;
+                if (options.Count > 0)
+                {
+                    PairComboBox.SelectedIndex = 0;
+                }
             }
-        }
             finally
             {
                 _isUpdatingPairs = false;
@@ -234,7 +282,7 @@ namespace AttendanceDesktop.Pages
             LessonPairOption pair = PairComboBox.SelectedItem as LessonPairOption;
             if (pair == null)
             {
-                LessonInfoTextBlock.Text = "ID пары: —   |   Дисциплина: —   |   Преподаватель: —";
+                LessonInfoTextBlock.Text = "ID пары: —   |   Дисциплина: нет назначенных пар   |   Преподаватель: " + TeacherSession.DisplayName;
                 return;
             }
 
@@ -258,14 +306,18 @@ namespace AttendanceDesktop.Pages
                     .ToList();
             }
 
+            string normGroup = ScheduleApiContext.NormalizeGroupName(group);
             return _allStudents
                 .Where(s => !string.IsNullOrWhiteSpace(s.GroupName) &&
-                            string.Equals(s.GroupName.Trim(), group, StringComparison.OrdinalIgnoreCase))
+                            ScheduleApiContext.NormalizeGroupName(s.GroupName) == normGroup)
                 .OrderBy(s => s.FullName)
                 .ToList();
         }
 
-        private int? GetSelectedLessonId()
+        private int
+
+
+? GetSelectedLessonId()
         {
             LessonPairOption option = PairComboBox.SelectedItem as LessonPairOption;
             if (option == null)
@@ -345,14 +397,10 @@ namespace AttendanceDesktop.Pages
 
             switch (status.Trim().ToLowerInvariant())
             {
-                case "present":
-                    return "Присутствует";
-                case "absent":
-                    return "Отсутствует";
-                case "late":
-                    return "Опоздал";
-                default:
-                    return status;
+                case "present": return "Присутствует";
+                case "absent": return "Отсутствует";
+                case "late": return "Опоздал";
+                default: return status;
             }
         }
 
@@ -367,14 +415,6 @@ namespace AttendanceDesktop.Pages
                     return;
                 }
 
-                if (_allStudents.Count == 0)
-                {
-                    _allStudents = await _api.GetStudentsAsync();
-                    PopulateGroups();
-                    PopulatePairsForSelectedGroup();
-                    UpdateLessonInfoUi();
-                }
-
                 string group = GroupComboBox.SelectedItem as string;
                 LessonPairOption selectedPair = PairComboBox.SelectedItem as LessonPairOption;
                 List<int> studentIds = GetStudentsForSelectedGroup()
@@ -383,7 +423,6 @@ namespace AttendanceDesktop.Pages
 
                 if (studentIds.Count == 0)
                 {
-                    ActionLogger.Add("Внимание", "Попытка создать QR для пустой группы «" + (group ?? "—") + "»");
                     MessageBox.Show("В выбранной группе нет студентов.", "Внимание", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
@@ -395,7 +434,7 @@ namespace AttendanceDesktop.Pages
                     ? (selectedPair.DisciplineName + ", преп. " + selectedPair.TeacherName)
                     : ("пара #" + currentLessonId);
 
-                ActionLogger.Add("QR-код", "Запущена пара #" + currentLessonId + " («" + subjectDetails + "») для группы «" + group + "», создан общий QR на 60 сек");
+                ActionLogger.Add("QR-код", "Запущена пара #" + currentLessonId + " («" + subjectDetails + "») для группы «" + group + "»");
 
                 if (_qrWindow == null || !_qrWindow.IsLoaded)
                     _qrWindow = new QrWindow();
@@ -407,17 +446,13 @@ namespace AttendanceDesktop.Pages
                     qr.Token,
                     async () =>
                     {
-                    QrCheckResponse check = await _api.CreateCheckQrAsync(currentLessonId, null, checkedIds);
-                    if (check == null)
-                    {
-                        ActionLogger.Add("Проверка", "Выборочная проверка на паре #" + currentLessonId + " завершена (все присутствующие проверены)");
-                        return null;
-                    }
+                        QrCheckResponse check = await _api.CreateCheckQrAsync(currentLessonId, null, checkedIds);
+                        if (check == null)
+                            return null;
 
-                    checkedIds.Add(check.IdTargetStudent);
-                    StudentItemDto target = _allStudents.FirstOrDefault(s => s.Id == check.IdTargetStudent); string targetName = target != null ? target.FullName : ("Студент #" + check.IdTargetStudent);
-
-                        ActionLogger.Add("Проверка", "Создан случайный QR (30 сек) для студента: " + targetName);
+                        checkedIds.Add(check.IdTargetStudent);
+                        StudentItemDto target = _allStudents.FirstOrDefault(s => s.Id == check.IdTargetStudent);
+                        string targetName = target != null ? target.FullName : ("Студент #" + check.IdTargetStudent);
 
                         return new CheckQrInfo
                         {
@@ -425,12 +460,11 @@ namespace AttendanceDesktop.Pages
                             StudentName = targetName
                         };
                     },
-                            async (expiredToken) =>
-                            {
-                                await _api.FinishCheckAsync(expiredToken);
-                                ActionLogger.Add("Проверка", "Истекло 30 сек для проверочного QR, статусы обновлены");
-                                await RefreshAttendanceGridAsync();
-                            });
+                    async (expiredToken) =>
+                    {
+                        await _api.FinishCheckAsync(expiredToken);
+                        await RefreshAttendanceGridAsync();
+                    });
 
                 await RefreshAttendanceGridAsync();
                 _refreshTimer.Start();
@@ -461,8 +495,6 @@ namespace AttendanceDesktop.Pages
                 }
 
                 QrCheckResponse check = await _api.CreateCheckQrAsync(idLesson.Value, selectedRow.IdStudent);
-
-                ActionLogger.Add("Ручной QR", "Создан персональный QR (30 сек) для студента: " + selectedRow.FullName + " (пара #" + idLesson.Value + ")");
 
                 if (_qrWindow == null || !_qrWindow.IsLoaded)
                     _qrWindow = new QrWindow();

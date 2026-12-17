@@ -3,9 +3,8 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
-      xmlns:local="clr-namespace:AttendanceDesktop.Pages"
       mc:Ignorable="d" 
-      d:DesignHeight="450" d:DesignWidth="860"
+      d:DesignHeight="480" d:DesignWidth="920"
       Title="Учёт посещаемости" Background="#F3F4F6" FontFamily="Segoe UI">
     <Grid Margin="20">
         <Grid.RowDefinitions>
@@ -18,15 +17,47 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <Grid Grid.Row="0">
+                <!-- Текущий преподаватель и выход -->
+                <Grid Grid.Row="0" Margin="0,0,0,12">
+                    <TextBlock x:Name="CurrentTeacherText"
+                               Text="Преподаватель: —"
+                               FontSize="14"
+                               FontWeight="SemiBold"
+                               Foreground="#111827"
+                               VerticalAlignment="Center" />
+
+                    <Button x:Name="LogoutButton"
+                            Content="Сменить преподавателя"
+                            HorizontalAlignment="Right"
+                            Padding="12,0"
+                            Height="30"
+                            FontSize="12"
+                            FontWeight="SemiBold"
+                            Foreground="#374151"
+                            Background="#F3F4F6"
+                            BorderBrush="#D1D5DB"
+                            BorderThickness="1"
+                            Cursor="Hand"
+                            Click="LogoutButton_Click">
+                        <Button.Resources>
+                            <Style TargetType="Border">
+                                <Setter Property="CornerRadius" Value="6" />
+                            </Style>
+                        </Button.Resources>
+                    </Button>
+                </Grid>
+
+                <!-- Выбор группы и пары -->
+                <Grid Grid.Row="1">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Text="Группа:" FontSize="13" FontWeight="Medium" Foreground="#374151" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <ComboBox x:Name="GroupComboBox" Width="120" Height="36" FontSize="14" Foreground="#111827" VerticalContentAlignment="Center" Margin="0,0,14,0" />
 
                         <TextBlock Text="Пара:" FontSize="13" FontWeight="Medium" Foreground="#374151" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <ComboBox x:Name="PairComboBox" Width="129" Height="36" FontSize="14" Foreground="#111827" VerticalContentAlignment="Center" />
+                        <ComboBox x:Name="PairComboBox" Width="240" Height="36" FontSize="14" Foreground="#111827" VerticalContentAlignment="Center" />
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -56,12 +87,9 @@
                     </StackPanel>
                 </Grid>
 
-                <Border Grid.Row="1" Margin="0,12,0,0" Padding="10,7" Background="#F9FAFB" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="6">
+                <Border Grid.Row="2" Margin="0,12,0,0" Padding="10,7" Background="#F9FAFB" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="6">
                     <TextBlock x:Name="LessonInfoTextBlock"
-                               Text="ID пары: —   |   Дисципли
-
-
-на: —   |   Преподаватель: —"
+                               Text="ID пары: —   |   Дисциплина: —   |   Преподаватель: —"
                                FontSize="13"
                                Foreground="#374151"
                                TextTrimming="CharacterEllipsis" />

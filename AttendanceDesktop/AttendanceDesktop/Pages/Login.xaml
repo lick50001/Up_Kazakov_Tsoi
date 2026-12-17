@@ -9,15 +9,23 @@
             <StackPanel>
                 <TextBlock FontSize="22" FontWeight="SemiBold" Foreground="#111827" Text="Авторизация" TextAlignment="Center" Margin="0,0,0,18" />
 
-                <TextBlock Text="Логин" FontSize="13" FontWeight="Medium" Foreground="#374151" Margin="0,0,0,6" />
+                <TextBlock Text="Логин (Email или фамилия)" FontSize="13" FontWeight="Medium" Foreground="#374151" Margin="0,0,0,6" />
                 <Border Background="#FFFFFF" BorderBrush="#D1D5DB" BorderThickness="1" CornerRadius="6" Height="38" Padding="10,0" Margin="0,0,0,14">
                     <TextBox x:Name="LoginTextBox" FontSize="14" Foreground="#111827" Background="Transparent" BorderThickness="0" VerticalContentAlignment="Center" />
                 </Border>
 
                 <TextBlock Text="Пароль" FontSize="13" FontWeight="Medium" Foreground="#374151" Margin="0,0,0,6" />
-                <Border Background="#FFFFFF" BorderBrush="#D1D5DB" BorderThickness="1" CornerRadius="6" Height="38" Padding="10,0" Margin="0,0,0,16">
+                <Border Background="#FFFFFF" BorderBrush="#D1D5DB" BorderThickness="1" CornerRadius="6" Height="38" Padding="10,0" Margin="0,0,0,12">
                     <PasswordBox x:Name="PasswordBox" FontSize="14" Foreground="#111827" Background="Transparent" BorderThickness="0" VerticalContentAlignment="Center" />
                 </Border>
+
+                <TextBlock x:Name="ErrorTextBlock"
+                           Text=""
+                           FontSize="12"
+                           Foreground="#DC2626"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,12"
+                           Visibility="Collapsed" />
 
                 <Button x:Name="LoginButton" Content="Войти" Height="40" FontSize="14" FontWeight="SemiBold" Foreground="#FFFFFF" Background="#2563EB" BorderThickness="0" Cursor="Hand" IsDefault="True" Click="LoginButton_Click">
                     <Button.Resources>

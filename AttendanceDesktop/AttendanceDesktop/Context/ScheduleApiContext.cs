@@ -28,6 +28,9 @@ namespace AttendanceDesktop.Context
         public string FirstName { get; set; }
         public string MiddleName { get; set; }
         public string LastName { get; set; }
+        public string Email { get; set; }
+        public int RoleId { get; set; }
+        public string Password { get; set; }
 
         public string GetFullName()
         {
@@ -74,6 +77,7 @@ namespace AttendanceDesktop.Context
         public int DayOfWeek { get; set; }
         public DateTime? Date { get; set; }
         public bool IsFromSchedule { get; set; }
+        public int TeacherId { get; set; }
         public string GroupName { get; set; }
         public string DisciplineName { get; set; }
         public string DisciplineCode { get; set; }
@@ -116,6 +120,8 @@ namespace AttendanceDesktop.Context
 
                 switch (ch)
                 {
+
+
                     case 'A': sb.Append('А'); break;
                     case 'B': sb.Append('В'); break;
                     case 'C': sb.Append('С'); break;
@@ -146,7 +152,7 @@ namespace AttendanceDesktop.Context
                 }
 
                 string json = await response.Content.ReadAsStringAsync();
-                List<T> items = JsonConvert.DeserializeObject<List<T>>(json);
+                List<T> items = JsonConvert.DeserializeObject < List < T>>(json);
                 return items ?? new List<T>();
             }
             catch (Exception ex)
@@ -156,13 +162,43 @@ namespace AttendanceDesktop.Context
             }
         }
 
+        public async Task<List<StudyTeacherDto>> GetTeachersAsync()
+        {
+            return await GetListSafeAsync<StudyTeacherDto>("api/Teacher");
+        }
+
+        public async Task<StudyTeacherDto> LoginTeacherAsync(string login, string password)
+        {
+            string cleanLogin = (login ?? "").Trim();
+            string cleanPassword = password ?? "";
+
+            if (string.IsNullOrWhiteSpace(cleanLogin))
+                return null;
+
+            List<StudyTeacherDto> teachers = await GetTeachersAsync();
+
+            StudyTeacherDto matched = teachers.FirstOrDefault(t =>
+                (!string.IsNullOrWhiteSpace(t.Email) &&
+                 string.Equals(t.Email.Trim(), cleanLogin, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrWhiteSpace(t.LastName) &&
+                 string.Equals(t.LastName.Trim(), cleanLogin, StringComparison.OrdinalIgnoreCase)));
+
+            if (matched == null)
+                return null;
+
+            if (!string.IsNullOrEmpty(matched.Password) && matched.Password != cleanPassword)
+                return null;
+
+            return matched;
+        }
+
         public async Task<List<ScheduleLessonItem>> GetScheduleLessonsAsync()
         {
-            Task<List<StudyScheduleDto>> schedulesTask = GetListSafeAsync<StudyScheduleDto>("api/Schedule");
-            Task<List<StudyTeacherSubjectDto>> linksTask = GetListSafeAsync<StudyTeacherSubjectDto>("api/TeacherSubjects");
-            Task<List<StudyDisciplineDto>> disciplinesTask = GetListSafeAsync<StudyDisciplineDto>("api/Disciplines");
-            Task<List<StudyTeacherDto>> teachersTask = GetListSafeAsync<StudyTeacherDto>("api/Teacher");
-            Task<List<StudyGroupDto>> groupsTask = GetListSafeAsync<StudyGroupDto>("api/Group");
+            Task < List < StudyScheduleDto>> schedulesTask = GetListSafeAsync<StudyScheduleDto>("api/Schedule");
+            Task < List < StudyTeacherSubjectDto>> linksTask = GetListSafeAsync<StudyTeacherSubjectDto>("api/TeacherSubjects");
+            Task < List < StudyDisciplineDto>> disciplinesTask = GetListSafeAsync<StudyDisciplineDto>("api/Disciplines");
+            Task < List < StudyTeacherDto>> teachersTask = GetListSafeAsync<StudyTeacherDto>("api/Teacher");
+            Task < List < StudyGroupDto>> groupsTask = GetListSafeAsync<StudyGroupDto>("api/Group");
 
             await Task.WhenAll(schedulesTask, linksTask, disciplinesTask, teachersTask, groupsTask);
 
@@ -202,7 +238,9 @@ namespace AttendanceDesktop.Context
                     ScheduleLessonItem item = BuildLessonItem(link, sch.Id, sch.NumberPair, disciplinesById, teachersById, groupsById);
                     item.DayOfWeek = sch.DayOfWeek;
                     item.Date = sch.Date;
-                    item.IsFromSchedule = true; if (!string.IsNullOrWhiteSpace(item.GroupName))
+                    item.IsFromSchedule = true;
+
+                    if (!string.IsNullOrWhiteSpace(item.GroupName))
                         result.Add(item);
                 }
             }
@@ -210,7 +248,7 @@ namespace AttendanceDesktop.Context
             Dictionary<string, int> nextPairByGroup = new Dictionary<string, int>();
             foreach (ScheduleLessonItem existing in result)
             {
-                string key = NormalizeGroupName(existing.GroupName);
+                string key = existing.TeacherId + "_" + NormalizeGroupName(existing.GroupName);
                 int currentMax;
                 if (!nextPairByGroup.TryGetValue(key, out currentMax) || existing.NumberPair > currentMax)
                     nextPairByGroup[key] = existing.NumberPair;
@@ -227,7 +265,7 @@ namespace AttendanceDesktop.Context
                 if (string.IsNullOrWhiteSpace(item.GroupName))
                     continue;
 
-                string key = NormalizeGroupName(item.GroupName);
+                string key = item.TeacherId + "_" + NormalizeGroupName(item.GroupName);
                 int nextPair;
                 nextPairByGroup.TryGetValue(key, out nextPair);
                 nextPair++;
@@ -236,14 +274,6 @@ namespace AttendanceDesktop.Context
 
                 result.Add(item);
             }
-
-            List<string> foundGroups = result
-                .Select(r => r.GroupName)
-                .Where(g => !string.IsNullOrWhiteSpace(g))
-                .Distinct()
-                .ToList();
-
-            ActionLogger.Add("Расписание", "Группы со связками в StudyBD: " + (foundGroups.Count > 0 ? string.Join(", ", foundGroups) : "нет"));
 
             return result;
         }
@@ -272,6 +302,7 @@ namespace AttendanceDesktop.Context
             {
                 ScheduleId = scheduleId,
                 NumberPair = numberPair,
+                TeacherId = teacher != null ? teacher.Id : link.TeacherId,
                 GroupName = group != null && group.Name != null ? group.Name.Trim() : "",
                 DisciplineName = disc != null && !string.IsNullOrWhiteSpace(disc.Name) ? disc.Name.Trim() : "Без дисциплины",
                 DisciplineCode = disc != null && disc.Code != null ? disc.Code.Trim() : "",
