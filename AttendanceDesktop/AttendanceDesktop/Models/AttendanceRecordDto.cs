@@ -7,4 +7,5 @@ public class AttendanceRecordDto
     public int IdStudent { get; set; }
     public string Status { get; set; }
     public DateTime? CheckInTime { get; set; }
+    public string ExcuseStatus { get; set; }
 }

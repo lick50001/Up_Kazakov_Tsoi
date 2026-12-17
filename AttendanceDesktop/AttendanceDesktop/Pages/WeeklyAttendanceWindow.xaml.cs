@@ -1,55 +1,49 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Data;
-using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
-using Microsoft.Win32;
+using System.Windows.Input;
+using System.Windows.Media;
 using AttendanceDesktop.Context;
 using AttendanceDesktop.Models;
-using System.Windows.Documents;
 
 namespace AttendanceDesktop.Pages
 {
-    public class LessonSummaryRow
-    {
-        public int ScheduleId { get; set; }
-        public string DateText { get; set; }
-        public string DayName { get; set; }
-        public int NumberPair { get; set; }
-        public string Discipline { get; set; }
-        public string Teacher { get; set; }
-        public int PresentCount { get; set; }
-        public int AbsentCount { get; set; }
-        public int NotMarkedCount { get; set; }
-    }
-
     public partial class WeeklyAttendanceWindow : Window
     {
         private const string NoGroupLabel = "Без группы";
+        private static readonly string[] DayNames = { "Пн", "Вт", "Ср", "Чт", "Пт" };
+
+        private class DayColumnSlot
+        {
+            public DateTime Date { get; set; }
+            public int DayIndex { get; set; }
+            public ScheduleLessonItem Lesson { get; set; }
+            public string CellSlotKey { get; set; }
+        }
 
         private readonly string _groupName;
         private readonly ApiContext _api = new ApiContext();
         private readonly ScheduleApiContext _scheduleApi = new ScheduleApiContext();
 
+        private DateTime _currentWeekMonday;
         private List<StudentItemDto> _groupStudents = new List<StudentItemDto>();
         private List<ScheduleLessonItem> _allGroupLessons = new List<ScheduleLessonItem>();
-        private Dictionary<int, List<AttendanceRecordDto>>_recordsByLessonId = new Dictionary<int, List<AttendanceRecordDto>>();
-
-        private DataTable _currentMatrixTable;
-        private List<string> _currentCsvHeaders = new List<string>();
-        private List<string> _currentCsvColumnKeys = new List<string>();
+        private Dictionary<int, List<AttendanceRecordDto>> _recordsByLessonId = new Dictionary<int, List<AttendanceRecordDto>>();
+        private readonly Dictionary<string, string> _manualStatuses = new Dictionary<string, string>();
 
         public WeeklyAttendanceWindow(string groupName)
         {
             InitializeComponent();
             _groupName = groupName ?? "";
-            Title = "Ведомость посещаемости — " + _groupName;
-            HeaderTitleText.Text = "Ведомость посещаемости группы «" + _groupName + "»";
+            Title = "Ведомость — " + _groupName;
+            HeaderTitleText.Text = "Группа: " + _groupName;
+
+            DateTime today = DateTime.Today;
+            int diffFromMonday = (7 + ((int)today.DayOfWeek - (int)DayOfWeek.Monday)) % 7;
+            _currentWeekMonday = today.AddDays(-diffFromMonday);
 
             Loaded += WeeklyAttendanceWindow_Loaded;
         }
@@ -64,12 +58,16 @@ namespace AttendanceDesktop.Pages
             await LoadDataAsync();
         }
 
-        private void CurrentWeekCheckBox_Changed(object sender, RoutedEventArgs e)
+        private void PrevWeekButton_Click(object sender, RoutedEventArgs e)
         {
-            if (!IsLoaded)
-                return;
+            _currentWeekMonday = _currentWeekMonday.AddDays(-7);
+            BuildTable();
+        }
 
-            BuildTables();
+        private void NextWeekButton_Click(object sender, RoutedEventArgs e)
+        {
+            _currentWeekMonday = _currentWeekMonday.AddDays(7);
+            BuildTable();
         }
 
         private async Task LoadDataAsync()
@@ -77,8 +75,8 @@ namespace AttendanceDesktop.Pages
             try
             {
                 RefreshButton.IsEnabled = false;
-                ExportCsvButton.IsEnabled = false;
-                SummaryStatsText.Text = "Загрузка студентов, расписания и посещаемости...";
+                PrevWeekButton.IsEnabled = false;
+                NextWeekButton.IsEnabled = false;
 
                 Task<List<StudentItemDto>> studentsTask = _api.GetStudentsAsync();
                 Task<List<ScheduleLessonItem>> scheduleTask = _scheduleApi.GetScheduleLessonsAsync();
@@ -126,51 +124,33 @@ namespace AttendanceDesktop.Pages
                     .ThenBy(l => l.ScheduleId)
                     .ToList();
 
-                if (_allGroupLessons.Count == 0)
-                {
-                    for (int i = 1; i <= 5; i++)
-                    {
-                        _allGroupLessons.Add(new ScheduleLessonItem
-                        {
-                            ScheduleId = i,
-                            NumberPair = i,
-                            GroupName = _groupName,
-                            DisciplineName = "Не указана в расписании",
-                            DisciplineCode = "",
-                            TeacherName = "—",
-                            IsFromSchedule = false
-                        });
-                    }
-                }
-
                 _recordsByLessonId = new Dictionary<int, List<AttendanceRecordDto>>();
-                List<Task<KeyValuePair<int, List<AttendanceRecordDto>>>> attendanceTasks =
+                List<Task<KeyValuePair<int, List<AttendanceRecordDto>>>> tasks =
                     new List<Task<KeyValuePair<int, List<AttendanceRecordDto>>>>();
 
                 foreach (ScheduleLessonItem lesson in _allGroupLessons)
                 {
-                    attendanceTasks.Add(FetchLessonRecordsSafeAsync(lesson.ScheduleId));
+                    tasks.Add(FetchLessonRecordsSafeAsync(lesson.ScheduleId));
                 }
 
-                KeyValuePair<int, List<AttendanceRecordDto>>[] fetched = await Task.WhenAll(attendanceTasks);
+                KeyValuePair<int, List<AttendanceRecordDto>>[] fetched = await Task.WhenAll(tasks);
                 foreach (KeyValuePair<int, List<AttendanceRecordDto>> pair in fetched)
                 {
                     _recordsByLessonId[pair.Key] = pair.Value;
                 }
 
-                BuildTables();
-                ActionLogger.Add("Ведомость", "Сформирована ведомость группы «" + _groupName + "» (студентов: " + _groupStudents.Count + ", пар: " + _allGroupLessons.Count + ")");
+                BuildTable();
             }
             catch (Exception ex)
             {
                 ActionLogger.Add("Ошибка", "Ошибка загрузки ведомости: " + ex.Message);
-                SummaryStatsText.Text = "Ошибка загрузки данных: " + ex.Message;
                 MessageBox.Show("Не удалось загрузить ведомость: " + ex.Message, "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
                 RefreshButton.IsEnabled = true;
-                ExportCsvButton.IsEnabled = true;
+                PrevWeekButton.IsEnabled = true;
+                NextWeekButton.IsEnabled = true;
             }
         }
 
@@ -187,356 +167,368 @@ namespace AttendanceDesktop.Pages
             }
         }
 
-        private List<ScheduleLessonItem> GetVisibleLessons()
+        private void BuildTable()
         {
-            bool onlyCurrentWeek = CurrentWeekCheckBox.IsChecked == true;
-            if (!onlyCurrentWeek)
-                return _allGroupLessons;
+            DateTime friday = _currentWeekMonday.AddDays(4);
+            WeekRangeText.Text = _currentWeekMonday.ToString("dd.MM.yyyy") + " — " + friday.ToString("dd.MM.yyyy");
 
-            DateTime today = DateTime.Today;
-            int diffFromMonday = (7 + ((int)today.DayOfWeek - (int)DayOfWeek.Monday)) % 7;
-            DateTime weekStart = today.AddDays(-diffFromMonday);
-            DateTime weekEnd = weekStart.AddDays(6);
+            AttendanceTableGrid.Children.Clear();
+            AttendanceTableGrid.RowDefinitions.Clear();
+            AttendanceTableGrid.ColumnDefinitions.Clear();
 
-            return _allGroupLessons
-                .Where(l => l.Date.HasValue &&
-                            l.Date.Value.Date >= weekStart &&
-                            l.Date.Value.Date <= weekEnd)
-                .ToList();
-        }
+            List<DayColumnSlot> slots = new List<DayColumnSlot>();
+            int[] daySpans = new int[5];
 
-        private void BuildTables()
-        {
-            List<ScheduleLessonItem> lessons = GetVisibleLessons();
-
-            DataTable table = new DataTable();
-            _currentCsvHeaders = new List<string>();
-            _currentCsvColumnKeys = new List<string>();
-
-            MatrixGrid.Columns.Clear();
-
-            table.Columns.Add("StudentName", typeof(string));
-            _currentCsvHeaders.Add("Студент");
-            _currentCsvColumnKeys.Add("StudentName");
-
-            MatrixGrid.Columns.Add(new DataGridTextColumn
+            for (int dayIndex = 0; dayIndex < 5; dayIndex++)
             {
-                Header = "Студент",
-                Binding = new Binding("StudentName"),
-                Width = new DataGridLength(220)
-            });
+                DateTime dayDate = _currentWeekMonday.AddDays(dayIndex);
+                int apiDayNumber = dayIndex + 1;
 
-            Style statusStyle = (Style)FindResource("StatusCellTextStyle");
-            Style centerStyle = (Style)FindResource("CenterCellTextStyle");
-            Style absentStyle = (Style)FindResource("AbsentSummaryTextStyle");
+                List<ScheduleLessonItem> dayLessons = _allGroupLessons
+                    .Where(l => (l.Date.HasValue && l.Date.Value.Date == dayDate) ||
+                                (!l.Date.HasValue && l.DayOfWeek == apiDayNumber))
+                    .OrderBy(l => l.NumberPair)
+                    .ThenBy(l => l.ScheduleId)
+                    .ToList();
 
-            List<LessonSummaryRow> lessonSummaries = new List<LessonSummaryRow>();
-
-            for (int i = 0; i < lessons.Count; i++)
-            {
-                ScheduleLessonItem lesson = lessons[i];
-                string colKey = "Lesson_" + i;
-
-                table.Columns.Add(colKey, typeof(string));
-
-                string dateShort = lesson.Date.HasValue ? lesson.Date.Value.ToString("dd.MM") : "—";
-                string dateFull = lesson.Date.HasValue ? lesson.Date.Value.ToString("dd.MM.yyyy") : "—";
-                string dayShort = GetDayShortName(lesson.Date, lesson.DayOfWeek);
-                string discShort = !string.IsNullOrWhiteSpace(lesson.DisciplineCode)
-                    ? lesson.DisciplineCode
-                    : TrimShort(lesson.DisciplineName, 14);
-                string discFull = string.IsNullOrWhiteSpace(lesson.DisciplineCode)
-                    ? lesson.DisciplineName
-                    : (lesson.DisciplineCode + " " + lesson.DisciplineName);
-
-                string headerText = dateShort + (string.IsNullOrEmpty(dayShort) ? "" : (" (" + dayShort + ")")) +
-                                    "\n" + lesson.NumberPair + " пара · #" + lesson.ScheduleId +
-                                    "\n" + discShort;
-
-                string toolTipText =
-                    "ID пары: " + lesson.ScheduleId +
-                    "\nДата: " + dateFull + (string.IsNullOrEmpty(dayShort) ? "" : (" (" + dayShort + ")")) +
-                    "\nПара №" + lesson.NumberPair +
-                    "\nДисциплина: " + discFull +
-                    "\nПреподаватель: " + (lesson.TeacherName ?? "—");
-
-                TextBlock headerBlock = new TextBlock
+                if (dayLessons.Count > 0)
                 {
-                    Text = headerText,
-                    TextAlignment = TextAlignment.Center,
-                    TextWrapping = TextWrapping.Wrap,
-                    ToolTip = toolTipText
-                };
-
-                MatrixGrid.Columns.Add(new DataGridTextColumn
+                    daySpans[dayIndex] = dayLessons.Count;
+                    foreach (ScheduleLessonItem lesson in dayLessons)
+                    {
+                        slots.Add(new DayColumnSlot
+                        {
+                            Date = dayDate,
+                            DayIndex = dayIndex,
+                            Lesson = lesson,
+                            CellSlotKey = "L_" + lesson.ScheduleId
+                        });
+                    }
+                }
+                else
                 {
-                    Header = headerBlock,
-                    Binding = new Binding(colKey),
-                    Width = new DataGridLength(110),
-                    ElementStyle = statusStyle
-
-
-                });
-
-                _currentCsvHeaders.Add(dateShort + " " + lesson.NumberPair + " пара (" + discShort + " #" + lesson.ScheduleId + ")");
-                _currentCsvColumnKeys.Add(colKey);
-
-                lessonSummaries.Add(new LessonSummaryRow
-                {
-                    ScheduleId = lesson.ScheduleId,
-                    DateText = dateFull,
-                    DayName = string.IsNullOrEmpty(dayShort) ? "—" : dayShort,
-                    NumberPair = lesson.NumberPair,
-                    Discipline = discFull,
-                    Teacher = string.IsNullOrWhiteSpace(lesson.TeacherName) ? "—" : lesson.TeacherName
-                });
+                    daySpans[dayIndex] = 1;
+                    slots.Add(new DayColumnSlot
+                    {
+                        Date = dayDate,
+                        DayIndex = dayIndex,
+                        Lesson = null,
+                        CellSlotKey = "D_" + dayDate.ToString("yyyyMMdd")
+                    });
+                }
             }
 
-            table.Columns.Add("PresentCount", typeof(int));
-            table.Columns.Add("AbsentCount", typeof(int));
-            table.Columns.Add("AbsentHours", typeof(int));
-            table.Columns.Add("AttendancePercent", typeof(string));
+            AttendanceTableGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
 
-            MatrixGrid.Columns.Add(new DataGridTextColumn
+            for (int i = 0; i < slots.Count; i++)
             {
-                Header = "Были",
-                Binding = new Binding("PresentCount"),
-                Width = new DataGridLength(60),
-                ElementStyle = centerStyle
-            });
-            MatrixGrid.Columns.Add(new DataGridTextColumn
-            {
-                Header = "Пропуски",
-                Binding = new Binding("AbsentCount"),
-                Width = new DataGridLength(78),
-                ElementStyle = absentStyle
-            });
-            MatrixGrid.Columns.Add(new DataGridTextColumn
-            {
-                Header = "Часы (Н)",
-                Binding = new Binding("AbsentHours"),
-                Width = new DataGridLength(74),
-                ElementStyle = absentStyle
-            });
-            MatrixGrid.Columns.Add(new DataGridTextColumn
-            {
-                Header = "Посещ.",
-                Binding = new Binding("AttendancePercent"),
-                Width = new DataGridLength(68),
-                ElementStyle = centerStyle
-            });
+                AttendanceTableGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
+            }
 
-            _currentCsvHeaders.Add("Были");
-            _currentCsvColumnKeys.Add("PresentCount");
-            _currentCsvHeaders.Add("Пропуски (пар)");
-            _currentCsvColumnKeys.Add("AbsentCount");
-            _currentCsvHeaders.Add("Пропуски (часов)");
-            _currentCsvColumnKeys.Add("AbsentHours");
-            _currentCsvHeaders.Add("Посещаемость");
-            _currentCsvColumnKeys.Add("AttendancePercent");
+            AttendanceTableGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(36) });
+            AttendanceTableGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(28) });
+            for (int r = 0; r < _groupStudents.Count; r++)
+            {
+                AttendanceTableGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(34) });
+            }
+            AttendanceTableGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            List<Dictionary<int, AttendanceRecordDto>> mapsByLessonIndex = new List<Dictionary<int, AttendanceRecordDto>>();
-            foreach (ScheduleLessonItem lesson in lessons)
+            Border studentHeader = CreateCellBorder("#F3F4F6", new TextBlock
+            {
+                Text = "Студент",
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 13,
+                Foreground = BrushFromHex("#111827"),
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(10, 0, 10, 0)
+            });
+            Grid.SetRow(studentHeader, 0);
+            Grid.SetRowSpan(studentHeader, 2);
+            Grid.SetColumn(studentHeader, 0);
+            AttendanceTableGrid.Children.Add(studentHeader);
+
+            // Строка 0: Дни недели Пн..Пт
+            int colCursor = 1;
+            for (int dayIndex = 0; dayIndex < 5; dayIndex++)
+            {
+                DateTime dayDate = _currentWeekMonday.AddDays(dayIndex);
+                bool isToday = dayDate.Date == DateTime.Today;
+
+                Border dayHeader = CreateCellBorder(isToday ? "#EFF6FF" : "#F3F4F6", new TextBlock
+                {
+                    Text = DayNames[dayIndex] + " (" + dayDate.ToString("dd.MM") + ")",
+                    FontWeight = FontWeights.SemiBold,
+                    FontSize = 13,
+                    Foreground = BrushFromHex(isToday ? "#1D4ED8" : "#111827"),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                });
+                Grid.SetRow(dayHeader, 0);
+                Grid.SetColumn(dayHeader, colCursor);
+                Grid.SetColumnSpan(dayHeader, daySpans[dayIndex]);
+                AttendanceTableGrid.Children.Add(dayHeader);
+
+                colCursor += daySpans[dayIndex];
+            }
+
+            for (int i = 0; i < slots.Count; i++)
+            {
+                DayColumnSlot slot = slots[i];
+
+
+                string pairTitle = slot.Lesson != null
+                                    ? (slot.Lesson.NumberPair + " пара")
+                                    : "—";
+
+                Border pairHeader = CreateCellBorder("#F9FAFB", new TextBlock
+                {
+                    Text = pairTitle,
+                    FontSize = 12,
+                    Foreground = BrushFromHex("#4B5563"),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                });
+
+                if (slot.Lesson != null)
+                {
+                    pairHeader.ToolTip = "ID пары: " + slot.Lesson.ScheduleId + "\nПреподаватель: " + (slot.Lesson.TeacherName ?? "—");
+                }
+
+                Grid.SetRow(pairHeader, 1);
+                Grid.SetColumn(pairHeader, i + 1);
+                AttendanceTableGrid.Children.Add(pairHeader);
+            }
+
+            List<Dictionary<int, AttendanceRecordDto>> recordsBySlot = new List<Dictionary<int, AttendanceRecordDto>>();
+            foreach (DayColumnSlot slot in slots)
             {
                 Dictionary<int, AttendanceRecordDto> map = new Dictionary<int, AttendanceRecordDto>();
-                List<AttendanceRecordDto> records;
-                if (_recordsByLessonId.TryGetValue(lesson.ScheduleId, out records) && records != null)
+                List<AttendanceRecordDto> list;
+                if (slot.Lesson != null && _recordsByLessonId.TryGetValue(slot.Lesson.ScheduleId, out list) && list != null)
                 {
-                    foreach (AttendanceRecordDto rec in records)
+                    foreach (AttendanceRecordDto rec in list)
                     {
                         map[rec.IdStudent] = rec;
                     }
                 }
-                mapsByLessonIndex.Add(map);
+                recordsBySlot.Add(map);
             }
 
-            int totalPresent = 0;
-            int totalAbsent = 0;
-
-            foreach (StudentItemDto student in _groupStudents)
+            for (int sIndex = 0; sIndex < _groupStudents.Count; sIndex++)
             {
-                DataRow row = table.NewRow();
-                row["StudentName"] = student.FullName;
+                StudentItemDto student = _groupStudents[sIndex];
+                int row = sIndex + 2;
 
-                int studentPresent = 0;
-                int studentAbsent = 0;
-
-                for (int i = 0; i < lessons.Count; i++)
+                Border nameCell = CreateCellBorder("#FFFFFF", new TextBlock
                 {
-                    string colKey = "Lesson_" + i;
-                    AttendanceRecordDto rec;
-                    if (mapsByLessonIndex[i].TryGetValue(student.Id, out rec) && rec != null)
-                    {
-                        string mark = StatusToShortMark(rec.Status);
-                        row[colKey] = mark; if (mark == "+" || mark == "Оп")
-                        {
-                            studentPresent++;
-                            lessonSummaries[i].PresentCount++;
-                        }
-                        else if (mark == "Н")
-                        {
-                            studentAbsent++;
-                            lessonSummaries[i].AbsentCount++;
-                        }
-                        else
-                        {
-                            lessonSummaries[i].NotMarkedCount++;
-                        }
-                    }
-                    else
-                    {
-                        row[colKey] = "—";
-                        lessonSummaries[i].NotMarkedCount++;
-                    }
-                }
+                    Text = student.FullName,
+                    FontSize = 13,
+                    Foreground = BrushFromHex("#111827"),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    Margin = new Thickness(10, 0, 8, 0)
+                });
+                Grid.SetRow(nameCell, row);
+                Grid.SetColumn(nameCell, 0);
+                AttendanceTableGrid.Children.Add(nameCell);
 
-                int totalMarked = studentPresent + studentAbsent;
-                string percentText = totalMarked > 0
-                    ? Math.Round((double)studentPresent * 100.0 / totalMarked) + "%"
-                    : "—";
-
-                row["PresentCount"] = studentPresent;
-                row["AbsentCount"] = studentAbsent;
-                row["AbsentHours"] = studentAbsent * 2;
-                row["AttendancePercent"] = percentText;
-
-                totalPresent += studentPresent;
-                totalAbsent += studentAbsent;
-
-                table.Rows.Add(row);
-            }
-
-            _currentMatrixTable = table;
-            MatrixGrid.ItemsSource = table.DefaultView;
-            LessonsGrid.ItemsSource = lessonSummaries;
-
-            int allMarked = totalPresent + totalAbsent;
-            string overallPercent = allMarked > 0
-                ? Math.Round((double)totalPresent * 100.0 / allMarked) + "%"
-                : "нет отметок";
-
-            SummaryStatsText.Text =
-                "Студентов: " + _groupStudents.Count +
-                "   |   Пар в ведомости: " + lessons.Count +
-                "   |   Всего пропусков: " + totalAbsent + " (" + (totalAbsent * 2) + " ч.)" +
-                "   |   Общая посещаемость: " + overallPercent;
-        }
-
-        private string StatusToShortMark(string status)
-        {
-            if (string.IsNullOrWhiteSpace(status))
-                return "—";
-
-            switch (status.Trim().ToLowerInvariant())
-            {
-                case "present":
-                    return "+";
-                case "absent":
-                    return "Н";
-                case "late":
-                    return "Оп";
-                default:
-                    return status.Trim();
-            }
-        }
-
-        private string GetDayShortName(DateTime? date, int apiDayOfWeek)
-        {
-            if (date.HasValue)
-            {
-                switch (date.Value.DayOfWeek)
+                for (int cIndex = 0; cIndex < slots.Count; cIndex++)
                 {
-                    case DayOfWeek.Monday: return "Пн";
-                    case DayOfWeek.Tuesday: return "Вт";
-                    case DayOfWeek.Wednesday: return "Ср";
-                    case DayOfWeek.Thursday: return "Чт";
-                    case DayOfWeek.Friday: return "Пт";
-                    case DayOfWeek.Saturday: return "Сб";
-                    case DayOfWeek.Sunday: return "Вс";
+                    DayColumnSlot slot = slots[cIndex];
+                    string manualKey = student.Id + "_" + slot.CellSlotKey;
+
+                    string statusCode;
+                    if (!_manualStatuses.TryGetValue(manualKey, out statusCode))
+                    {
+                        AttendanceRecordDto rec;
+                        recordsBySlot[cIndex].TryGetValue(student.Id, out rec);
+                        statusCode = ResolveStatusFromRecord(rec);
+                    }
+
+                    TextBlock statusText = new TextBlock
+                    {
+                        FontSize = 12,
+                        FontWeight = FontWeights.SemiBold,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        HorizontalAlignment = HorizontalAlignment.Center
+                    };
+
+                    Border statusCell = CreateCellBorder("#FFFFFF", statusText);
+                    statusCell.Cursor = Cursors.Hand;
+                    ApplyStatusStyle(statusCell, statusText, statusCode);
+
+                    string capturedKey = manualKey;
+                    string capturedStudentName = student.FullName;
+                    string capturedDayInfo = DayNames[slot.DayIndex] + " " + slot.Date.ToString("dd.MM");
+                    statusCell.MouseLeftButtonUp += (sender, args) =>
+                    {
+                        OpenStatusMenu(statusCell, statusText, capturedKey, capturedStudentName, capturedDayInfo);
+                    };
+
+                    Grid.SetRow(statusCell, row);
+                    Grid.SetColumn(statusCell, cIndex + 1);
+                    AttendanceTableGrid.Children.Add(statusCell);
                 }
             }
 
-            switch (apiDayOfWeek)
+            int footerRow = _groupStudents.Count + 2;
+
+            Border discLabelCell = CreateCellBorder("#F3F4F6", new TextBlock
             {
-                case 1: return "Пн";
-                case 2: return "Вт";
-                case 3: return "Ср";
-                case 4: return "Чт";
-                case 5: return "Пт";
-                case 6: return "Сб";
-                case 7: return "Вс";
-                default: return "";
+                Text = "Дисциплина",
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 13,
+                Foreground = BrushFromHex("#111827"),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(10, 8, 10, 8)
+            });
+            Grid.SetRow(discLabelCell, footerRow);
+            Grid.SetColumn(discLabelCell, 0);
+            AttendanceTableGrid.Children.Add(discLabelCell);
+
+            for (int i = 0; i < slots.Count; i++)
+            {
+                DayColumnSlot slot = slots[i];
+                string discText = "—";
+                string tooltipText = "Нет пары";
+
+                if (slot.Lesson != null)
+                {
+                    discText = !string.IsNullOrWhiteSpace(slot.Lesson.DisciplineCode)
+                        ? slot.Lesson.DisciplineCode
+                        : slot.Lesson.DisciplineName;
+
+                    string fullDisc = string.IsNullOrWhiteSpace(slot.Lesson.DisciplineCode)
+                        ? slot.Lesson.DisciplineName
+                        : (slot.Lesson.DisciplineCode + " " + slot.Lesson.DisciplineName);
+
+                    tooltipText = fullDisc + "\nПреподаватель: " + (slot.Lesson.TeacherName ?? "—");
+                }
+
+                Border discCell = CreateCellBorder("#F9FAFB", new TextBlock
+                {
+                    Text = discText,
+                    FontSize = 12,
+                    FontWeight = FontWeights.Medium,
+                    Foreground = BrushFromHex("#374151"),
+                    TextWrapping = TextWrapping.Wrap,
+                    TextAlignment = TextAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(4, 6, 4, 6)
+                });
+                discCell.ToolTip = tooltipText;
+
+                Grid.SetRow(discCell, footerRow);
+                Grid.SetColumn(discCell, i + 1);
+                AttendanceTableGrid.Children.Add(discCell);
             }
         }
 
-        private string TrimShort(string text, int maxLen)
+        private void OpenStatusMenu(Border cell, TextBlock textBlock, string manualKey, string studentName, string dayInfo)
         {
-            if (string.IsNullOrWhiteSpace(text))
-                return "—";
+            ContextMenu menu = new ContextMenu();
 
-            string trimmed = text.Trim();
-            if (trimmed.Length <= maxLen)
-                return trimmed;
+            menu.Items.Add(CreateMenuItem("Есть (присутствует)", "present", cell, textBlock, manualKey, studentName, dayInfo));
+            menu.Items.Add(CreateMenuItem("Нет (пропуск)", "absent", cell, textBlock, manualKey, studentName, dayInfo));
+            menu.Items.Add(CreateMenuItem("Объяснительная", "excused", cell, textBlock, manualKey, studentName, dayInfo));
+            menu.Items.Add(CreateMenuItem("Опоздал", "late", cell, textBlock, manualKey, studentName, dayInfo));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(CreateMenuItem("Очистить", "", cell, textBlock, manualKey, studentName, dayInfo));
 
-            return trimmed.Substring(0, maxLen - 1) + "…";
+            menu.PlacementTarget = cell;
+            menu.IsOpen = true;
         }
 
-        private void ExportCsvButton_Click(object sender, RoutedEventArgs e)
+        private MenuItem CreateMenuItem(string header, string statusCode, Border cell, TextBlock textBlock, string manualKey, string studentName, string dayInfo)
         {
-            if (_currentMatrixTable == null || _currentMatrixTable.Rows.Count == 0)
+            MenuItem item = new MenuItem { Header = header };
+            item.Click += (s, e) =>
             {
-                MessageBox.Show("Нет данных для экспорта.", "Внимание", MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
-
-            SaveFileDialog dialog = new SaveFileDialog
-            {
-                Title = "Сохранить ведомость",
-                Filter = "CSV (Excel) (*.csv)|*.csv",
-                FileName = "Ведомость_" + _groupName + "_" + DateTime.Now.ToString("yyyy-MM-dd") + ".csv"
+                _manualStatuses[manualKey] = statusCode;
+                ApplyStatusStyle(cell, textBlock, statusCode);
+                ActionLogger.Add("Ведомость", studentName + " (" + dayInfo + "): статус-> " + (string.IsNullOrEmpty(statusCode) ? "очищен" : header));
             };
-
-            if (dialog.ShowDialog() != true)
-                return;
-
-            try
-            {
-                StringBuilder sb = new StringBuilder();
-                sb.AppendLine(string.Join(";", _currentCsvHeaders.Select(EscapeCsv)));
-
-                foreach (DataRow row in _currentMatrixTable.Rows)
-                {
-                    List<string> values = new List<string>();
-                    foreach (string key in _currentCsvColumnKeys)
-                    {
-                        object val = row[key];
-                        values.Add(EscapeCsv(val != null ? val.ToString() : ""));
-                    }
-                    sb.AppendLine(string.Join(";", values));
-                }
-
-                File.WriteAllText(dialog.FileName, sb.ToString(), new UTF8Encoding(true));
-                ActionLogger.Add("Ведомость", "Экспортирована ведомость группы «" + _groupName + "» в " + Path.GetFileName(dialog.FileName));
-                MessageBox.Show("Ведомость сохранена:\n" + dialog.FileName, "Готово", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            catch (Exception ex)
-            {
-                ActionLogger.Add("Ошибка", "Ошибка экспорта ведомости: " + ex.Message);
-                MessageBox.Show("Не удалось сохранить файл: " + ex.Message, "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+            return item;
         }
 
-        private string EscapeCsv(string value)
+        private string ResolveStatusFromRecord(AttendanceRecordDto rec)
         {
-            if (string.IsNullOrEmpty(value))
+            if (rec == null)
                 return "";
 
-            if (value.Contains(";") || value.Contains("\"") || value.Contains("\n") || value.Contains("\r"))
+            if (!string.IsNullOrWhiteSpace(rec.ExcuseStatus))
             {
-                return "\"" + value.Replace("\"", "\"\"") + "\"";
+                string excuse = rec.ExcuseStatus.Trim().ToLowerInvariant();
+                if (excuse != "rejected" && excuse != "отклонена" && excuse != "отказано")
+                    return "excused";
             }
 
-            return value;
+            if (string.IsNullOrWhiteSpace(rec.Status))
+                return "";
+
+            switch (rec.Status.Trim().ToLowerInvariant())
+            {
+                case "present":
+                    return "present";
+                case "absent":
+                    return "absent";
+                case "late":
+                    return "late";
+                case "excused":
+                    return "excused";
+                default:
+                    return "";
+            }
+        }
+
+        private void ApplyStatusStyle(Border cell, TextBlock textBlock, string statusCode)
+        {
+            switch (statusCode)
+            {
+                case "present":
+                    cell.Background = BrushFromHex("#BBF7D0");
+                    textBlock.Foreground = BrushFromHex("#166534");
+                    textBlock.Text = "Есть";
+                    break;
+                case "absent":
+                    cell.Background = BrushFromHex("#FECACA");
+                    textBlock.Foreground = BrushFromHex("#991B1B");
+                    textBlock.Text = "Нет";
+                    break;
+                case "excused":
+                    cell.Background = BrushFromHex("#BFDBFE");
+                    textBlock.Foreground = BrushFromHex("#1E40AF");
+                    textBlock.Text = "Ув.";
+                    break;
+                case "late":
+                    cell.Background = BrushFromHex("#FEF08A");
+                    textBlock.Foreground = BrushFromHex("#854D0E");
+                    textBlock.Text = "Оп.";
+                    break;
+                default:
+                    cell.Background = BrushFromHex("#FFFFFF");
+                    textBlock.Foreground = BrushFromHex("#9CA3AF");
+                    textBlock.Text = "";
+                    break;
+            }
+        }
+
+        private Border CreateCellBorder(string bgHex, UIElement child)
+        {
+            return new Border
+            {
+                Background = BrushFromHex(bgHex),
+                BorderBrush = BrushFromHex("#D1D5DB"),
+                BorderThickness = new Thickness(0, 0, 1, 1),
+                Child = child
+            };
+        }
+
+        private SolidColorBrush BrushFromHex(string hex)
+        {
+            return (SolidColorBrush)(new BrushConverter().ConvertFrom(hex));
         }
     }
 }
