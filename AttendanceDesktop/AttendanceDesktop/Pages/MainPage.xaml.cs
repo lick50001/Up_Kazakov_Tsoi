@@ -150,13 +150,13 @@ namespace AttendanceDesktop.Pages
             try
             {
                 string group = GroupComboBox.SelectedItem as string;
+                string normalizedGroup = ScheduleApiContext.NormalizeGroupName(group);
                 List<ScheduleLessonItem> matched = new List<ScheduleLessonItem>();
 
-                if (!string.IsNullOrWhiteSpace(group) && group != NoGroupLabel)
+                if (!string.IsNullOrWhiteSpace(normalizedGroup) && group != NoGroupLabel)
                 {
                     matched = _allScheduleLessons
-                        .Where(l => !string.IsNullOrWhiteSpace(l.GroupName) &&
-                                    string.Equals(l.GroupName.Trim(), group.Trim(), StringComparison.OrdinalIgnoreCase))
+                        .Where(l => ScheduleApiContext.NormalizeGroupName(l.GroupName) == normalizedGroup)
                         .OrderBy(l => l.NumberPair)
                         .ToList();
                 }
