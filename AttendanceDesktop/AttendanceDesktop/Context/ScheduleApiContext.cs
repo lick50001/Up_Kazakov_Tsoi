@@ -86,6 +86,9 @@ namespace AttendanceDesktop.Context
     {
         public int ScheduleId { get; set; }
         public int NumberPair { get; set; }
+        public int DayOfWeek { get; set; }
+        public DateTime? Date { get; set; }
+        public bool IsFromSchedule { get; set; }
         public string GroupName { get; set; }
         public string DisciplineName { get; set; }
         public string DisciplineCode { get; set; }
@@ -169,12 +172,12 @@ namespace AttendanceDesktop.Context
 
         public async Task<List<ScheduleLessonItem>>GetScheduleLessonsAsync()
         {
-            Task<List<StudyScheduleDto>>schedulesTask = GetListSafeAsync<StudyScheduleDto>("api/Schedule");
+            Task<List<StudyScheduleDto>> schedulesTask = GetListSafeAsync<StudyScheduleDto>("api/Schedule");
             Task<List<StudyTeacherSubjectDto>> linksTask = GetListSafeAsync<StudyTeacherSubjectDto>("api/TeacherSubjects");
             Task<List<StudyDisciplineDto>> disciplinesTask = GetListSafeAsync<StudyDisciplineDto>("api/Disciplines");
             Task<List<StudyTeacherDto>> teachersTask = GetListSafeAsync<StudyTeacherDto>("api/Teacher");
             Task<List<StudyGroupDto>> groupsTask = GetListSafeAsync<StudyGroupDto>("api/Group");
-            Task<List<StudyRoomDto>> roomsTask = GetListSafeAsync<StudyRoomDto>("api/Rooms");
+            Task<List<StudyRoomDto>>roomsTask = GetListSafeAsync<StudyRoomDto>("api/Rooms");
 
             await Task.WhenAll(schedulesTask, linksTask, disciplinesTask, teachersTask, groupsTask, roomsTask);
 
@@ -212,6 +215,10 @@ namespace AttendanceDesktop.Context
 
                     usedTeacherSubjectIds.Add(link.Id);
                     ScheduleLessonItem item = BuildLessonItem(link, sch.Id, sch.NumberPair, roomNumber, disciplinesById, teachersById, groupsById);
+                    item.DayOfWeek = sch.DayOfWeek;
+                    item.Date = sch.Date;
+                    item.IsFromSchedule = true;
+
                     if (!string.IsNullOrWhiteSpace(item.GroupName))
                         result.Add(item);
                 }
@@ -232,6 +239,8 @@ namespace AttendanceDesktop.Context
                     continue;
 
                 ScheduleLessonItem item = BuildLessonItem(link, link.Id, 0, "—", disciplinesById, teachersById, groupsById);
+                item.IsFromSchedule = false;
+
                 if (string.IsNullOrWhiteSpace(item.GroupName))
                     continue;
 

@@ -22,6 +22,8 @@ namespace AttendanceDesktop.Pages
     public class LessonPairOption
     {
         public int LessonId { get; set; }
+        public int NumberPair { get; set; }
+        public string DateText { get; set; }
         public string PairText { get; set; }
         public string DisciplineName { get; set; }
         public string TeacherName { get; set; }
@@ -157,24 +159,41 @@ namespace AttendanceDesktop.Pages
                 {
                     matched = _allScheduleLessons
                         .Where(l => ScheduleApiContext.NormalizeGroupName(l.GroupName) == normalizedGroup)
-                        .OrderBy(l => l.NumberPair)
                         .ToList();
                 }
 
+                List<ScheduleLessonItem> realSchedule = matched.Where(l => l.IsFromSchedule).ToList();
+                List<ScheduleLessonItem> source = realSchedule.Count > 0 ? realSchedule : matched;
+
+                source = source
+                    .OrderBy(l => l.Date ?? DateTime.MaxValue)
+                    .ThenBy(l => l.NumberPair)
+                    .ThenBy(l => l.ScheduleId)
+                    .ToList();
+
                 List<LessonPairOption> options = new List<LessonPairOption>();
 
-                if (matched.Count > 0)
+                if (source.Count > 0)
                 {
-                    foreach (ScheduleLessonItem item in matched)
+                    foreach (ScheduleLessonItem item in source)
                     {
                         string shortTitle = !string.IsNullOrWhiteSpace(item.DisciplineCode)
                             ? item.DisciplineCode
                             : item.DisciplineName;
 
+                        string dateShort = item.Date.HasValue ? item.Date.Value.ToString("dd.MM") : "";
+                        string dateFull = item.Date.HasValue ? item.Date.Value.ToString("dd.MM.yyyy") : "—";
+
+                        string pairLabel = string.IsNullOrEmpty(dateShort)
+                            ? (item.NumberPair + " пара — " + shortTitle + " (#" + item.ScheduleId + ")")
+                            : (dateShort + " · " + item.NumberPair + " пара — " + shortTitle + " (#" + item.ScheduleId + ")");
+
                         options.Add(new LessonPairOption
                         {
-                            LessonId = item.NumberPair > 0 ? item.NumberPair : item.ScheduleId,
-                            PairText = item.NumberPair + " пара — " + shortTitle,
+                            LessonId = item.ScheduleId,
+                            NumberPair = item.NumberPair,
+                            DateText = dateFull,
+                            PairText = pairLabel,
                             DisciplineName = string.IsNullOrWhiteSpace(item.DisciplineCode)
                                 ? item.DisciplineName
                                 : (item.DisciplineCode + " " + item.DisciplineName),
@@ -190,6 +209,8 @@ namespace AttendanceDesktop.Pages
                         options.Add(new LessonPairOption
                         {
                             LessonId = i,
+                            NumberPair = i,
+                            DateText = "—",
                             PairText = i + " пара",
                             DisciplineName = "Не указана в расписании",
                             TeacherName = "—",
@@ -215,12 +236,14 @@ namespace AttendanceDesktop.Pages
             LessonPairOption pair = PairComboBox.SelectedItem as LessonPairOption;
             if (pair == null)
             {
-                LessonInfoTextBlock.Text = "Дисциплина: —   |   Преподаватель:— ";
+                LessonInfoTextBlock.Text = "ID пары: —   |   Дисциплина: —   |   Преподаватель: -";
                 return;
             }
 
             LessonInfoTextBlock.Text = string.Format(
-                "Дисциплина: {0}   |   Преподаватель: {1} ",
+                "ID пары: {0} ({1})   |   Дисциплина: {2}   |   Преподаватель: {3}}",
+                pair.LessonId,
+                pair.DateText,
                 pair.DisciplineName,
                 pair.TeacherName);
         }
