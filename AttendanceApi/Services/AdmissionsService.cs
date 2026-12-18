@@ -11,9 +11,9 @@ public class AdmissionsService
     private readonly HttpClient _http;
     private readonly SemaphoreSlim _tokenLock = new(1, 1);
 
-    private const string BaseUrl = "https://r9qndlvs-5080.euw.devtunnels.ms/";
+    private const string BaseUrl = "https://fv4pvk8g-5080.euw.devtunnels.ms/";
     private const string AdminEmail = "kazakovmisa83@yandex.ru";
-    private const string AdminPassword = "misha5001";
+    private const string AdminPassword = "123123";
 
     private string? _cachedToken;
     private DateTime _tokenExpiresAt = DateTime.MinValue;
