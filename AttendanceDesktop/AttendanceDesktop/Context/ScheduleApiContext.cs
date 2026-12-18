@@ -22,12 +22,34 @@ namespace AttendanceDesktop.Context
         public string Code { get; set; }
     }
 
+    public class HiringUserDto
+    {
+        public long UserId { get; set; }
+        public string Login { get; set; }
+        public string Email { get; set; }
+        public string FirstName { get; set; }
+        public string LastName { get; set; }
+        public string MiddleName { get; set; }
+        public long RoleId { get; set; }
+    }
+
+    public class HiringEmployeeDto
+    {
+        public long EmployeeId { get; set; }
+        public long UserId { get; set; }
+        public string PositionName { get; set; }
+        public string EmploymentStatus { get; set; }
+        public HiringUserDto User { get; set; }
+    }
+
     public class StudyTeacherDto
     {
         public int Id { get; set; }
+        public long? EmployeeId { get; set; }
         public string FirstName { get; set; }
         public string MiddleName { get; set; }
         public string LastName { get; set; }
+        public string Login { get; set; }
         public string Email { get; set; }
         public int RoleId { get; set; }
         public string Password { get; set; }
@@ -87,7 +109,10 @@ namespace AttendanceDesktop.Context
     public class ScheduleApiContext
     {
         private const string BaseUrl = "https://wlwm1j9s-7079.euw.devtunnels.ms/";
+        private const string HiringBaseUrl = "http://10.111.66.32:5150/";
+
         private readonly HttpClient _httpClient;
+        private readonly HttpClient _hiringClient;
 
         static ScheduleApiContext()
         {
@@ -103,6 +128,12 @@ namespace AttendanceDesktop.Context
                 Timeout = TimeSpan.FromSeconds(10)
             };
             _httpClient.DefaultRequestHeaders.Add("X-Tunnel-Skip-AntiPhishing-Page", "true");
+
+            _hiringClient = new HttpClient
+            {
+                BaseAddress = new Uri(HiringBaseUrl),
+                Timeout = TimeSpan.FromSeconds(6)
+            };
         }
 
         public static string NormalizeGroupName(string raw)
@@ -120,8 +151,6 @@ namespace AttendanceDesktop.Context
 
                 switch (ch)
                 {
-
-
                     case 'A': sb.Append('А'); break;
                     case 'B': sb.Append('В'); break;
                     case 'C': sb.Append('С'); break;
@@ -140,14 +169,14 @@ namespace AttendanceDesktop.Context
             return sb.ToString();
         }
 
-        private async Task<List<T>>GetListSafeAsync<T>(string endpoint)
+        private async Task<List<T>> GetListSafeAsync<T>(HttpClient client, string sourceName, string endpoint)
         {
             try
             {
-                HttpResponseMessage response = await _httpClient.GetAsync(endpoint);
+                HttpResponseMessage response = await client.GetAsync(endpoint);
                 if (!response.IsSuccessStatusCode)
                 {
-                    ActionLogger.Add("Расписание", endpoint + " -> HTTP " + (int)response.StatusCode);
+                    ActionLogger.Add(sourceName, endpoint + " -> HTTP " + (int)response.StatusCode);
                     return new List<T>();
                 }
 
@@ -157,14 +186,66 @@ namespace AttendanceDesktop.Context
             }
             catch (Exception ex)
             {
-                ActionLogger.Add("Расписание", "Ошибка " + endpoint + ": " + ex.Message);
+                ActionLogger.Add(sourceName, "Ошибка " + endpoint + ": " + ex.Message);
                 return new List<T>();
             }
         }
 
         public async Task<List<StudyTeacherDto>> GetTeachersAsync()
         {
-            return await GetListSafeAsync<StudyTeacherDto>("api/Teacher");
+            Task < List < StudyTeacherDto>> studyTask = GetListSafeAsync<StudyTeacherDto>(_httpClient, "Расписание", "api/Teacher");
+            Task < List < HiringEmployeeDto>> hiringTask = GetListSafeAsync<HiringEmployeeDto>(_hiringClient, "Найм", "api/Employees");
+
+            await Task.WhenAll(studyTask, hiringTask);
+
+            List<StudyTeacherDto> studyTeachers = studyTask.Result;
+            List<HiringEmployeeDto> hiringEmployees = hiringTask.Result;
+
+            if (hiringEmployees.Count > 0)
+            {
+                Dictionary<long, HiringEmployeeDto> byEmployeeId = new Dictionary<long, HiringEmployeeDto>();
+                foreach (HiringEmployeeDto emp in hiringEmployees)
+                {
+                    if (emp.EmployeeId > 0 && !byEmployeeId.ContainsKey(emp.EmployeeId))
+                        byEmployeeId[emp.EmployeeId] = emp;
+                }
+
+                foreach (StudyTeacherDto teacher in studyTeachers)
+                {
+                    HiringEmployeeDto matchedEmp = null;
+
+                    if (teacher.EmployeeId.HasValue && teacher.EmployeeId.Value > 0)
+                    {
+                        byEmployeeId.TryGetValue(teacher.EmployeeId.Value, out matchedEmp);
+                    }
+
+                    if (matchedEmp == null && !string.IsNullOrWhiteSpace(teacher.LastName
+
+
+))
+                    {
+                        matchedEmp = hiringEmployees.FirstOrDefault(e =>
+                            e.User != null &&
+                            string.Equals((e.User.LastName ?? "").Trim(), teacher.LastName.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                            (string.IsNullOrWhiteSpace(teacher.FirstName) ||
+                             string.Equals((e.User.FirstName ?? "").Trim(), teacher.FirstName.Trim(), StringComparison.OrdinalIgnoreCase)));
+                    }
+
+                    if (matchedEmp != null && matchedEmp.User != null)
+                    {
+                        if (!teacher.EmployeeId.HasValue || teacher.EmployeeId.Value <= 0)
+                            teacher.EmployeeId = matchedEmp.EmployeeId;
+
+                        if (string.IsNullOrWhiteSpace(teacher.Email))
+                            teacher.Email = matchedEmp.User.Email;
+
+                        if (string.IsNullOrWhiteSpace(teacher.Login))
+                            teacher.Login = matchedEmp.User.Login;
+                    }
+                }
+            }
+
+            return studyTeachers;
         }
 
         public async Task<StudyTeacherDto> LoginTeacherAsync(string login, string password)
@@ -177,7 +258,15 @@ namespace AttendanceDesktop.Context
 
             List<StudyTeacherDto> teachers = await GetTeachersAsync();
 
-            StudyTeacherDto matched = teachers.FirstOrDefault(t =>
+            // Сначала ищем записи с привязанным EmployeeId > 0 (чтобы обходить дубли с employeeId = 0)
+            List<StudyTeacherDto> ordered = teachers
+                .OrderByDescending(t => t.EmployeeId.HasValue && t.EmployeeId.Value > 0)
+                .ThenBy(t => t.Id)
+                .ToList();
+
+            StudyTeacherDto matched = ordered.FirstOrDefault(t =>
+                (!string.IsNullOrWhiteSpace(t.Login) &&
+                 string.Equals(t.Login.Trim(), cleanLogin, StringComparison.OrdinalIgnoreCase)) ||
                 (!string.IsNullOrWhiteSpace(t.Email) &&
                  string.Equals(t.Email.Trim(), cleanLogin, StringComparison.OrdinalIgnoreCase)) ||
                 (!string.IsNullOrWhiteSpace(t.LastName) &&
@@ -186,19 +275,68 @@ namespace AttendanceDesktop.Context
             if (matched == null)
                 return null;
 
-            if (!string.IsNullOrEmpty(matched.Password) && matched.Password != cleanPassword)
+            if (matched.EmployeeId.HasValue && matched.EmployeeId.Value > 0 &&
+                (!string.IsNullOrWhiteSpace(matched.Login) || !string.IsNullOrWhiteSpace(matched.Email)))
+            {
+                string authLogin = !string.IsNullOrWhiteSpace(matched.Login) ? matched.Login.Trim() : matched.Email.Trim();
+                bool? hiringAuthOk = await TryVerifyHiringPasswordAsync(authLogin, cleanPassword);
+                if (hiringAuthOk == false)
+                    return null;
+            }
+            else if (!string.IsNullOrEmpty(matched.Password) && matched.Password != cleanPassword)
+            {
                 return null;
+            }
 
             return matched;
         }
 
+        private async Task<bool?> TryVerifyHiringPasswordAsync(string login, string password)
+        {
+            try
+            {
+                string json = JsonConvert.SerializeObject(new
+                {
+                    login = login,
+                    password = password
+                });
+
+                using (StringContent content = new StringContent(json, Encoding.UTF8, "application/json"))
+                {
+                    HttpResponseMessage response = await _hiringClient.PostAsync("api/Auth/login", content);
+
+                    if (response.IsSuccessStatusCode)
+                    {
+                        ActionLogger.Add("Найм", "Пароль подтверждён через TeacherHiring API для " + login);
+
+
+                        return true;
+                    }
+
+                    if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
+                    {
+                        ActionLogger.Add("Найм", "Неверный пароль в TeacherHiring API для " + login);
+                        return false;
+                    }
+
+                    ActionLogger.Add("Найм", "api/Auth/login вернул HTTP " + (int)response.StatusCode + ", вход по сопоставлению");
+                    return null;
+                }
+            }
+            catch (Exception ex)
+            {
+                ActionLogger.Add("Найм", "Проверка пароля недоступна: " + ex.Message);
+                return null;
+            }
+        }
+
         public async Task<List<ScheduleLessonItem>> GetScheduleLessonsAsync()
         {
-            Task < List < StudyScheduleDto>> schedulesTask = GetListSafeAsync<StudyScheduleDto>("api/Schedule");
-            Task < List < StudyTeacherSubjectDto>> linksTask = GetListSafeAsync<StudyTeacherSubjectDto>("api/TeacherSubjects");
-            Task < List < StudyDisciplineDto>> disciplinesTask = GetListSafeAsync<StudyDisciplineDto>("api/Disciplines");
-            Task < List < StudyTeacherDto>> teachersTask = GetListSafeAsync<StudyTeacherDto>("api/Teacher");
-            Task < List < StudyGroupDto>> groupsTask = GetListSafeAsync<StudyGroupDto>("api/Group");
+            Task < List < StudyScheduleDto>> schedulesTask = GetListSafeAsync<StudyScheduleDto>(_httpClient, "Расписание", "api/Schedule");
+            Task < List < StudyTeacherSubjectDto>> linksTask = GetListSafeAsync<StudyTeacherSubjectDto>(_httpClient, "Расписание", "api/TeacherSubjects");
+            Task < List < StudyDisciplineDto>> disciplinesTask = GetListSafeAsync<StudyDisciplineDto>(_httpClient, "Расписание", "api/Disciplines");
+            Task < List < StudyTeacherDto>> teachersTask = GetListSafeAsync<StudyTeacherDto>(_httpClient, "Расписание", "api/Teacher");
+            Task < List < StudyGroupDto>> groupsTask = GetListSafeAsync<StudyGroupDto>(_httpClient, "Расписание", "api/Group");
 
             await Task.WhenAll(schedulesTask, linksTask, disciplinesTask, teachersTask, groupsTask);
 
