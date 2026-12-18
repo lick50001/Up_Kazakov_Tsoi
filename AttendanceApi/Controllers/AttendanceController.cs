@@ -99,6 +99,7 @@ public class AttendanceController : ControllerBase
         record.Status = "Present";
         record.CheckInTime ??= now;
         record.IsRecovered = true;
+        record.ExcuseStatus = null;
         record.LastUpdated = now;
 
         await _db.SaveChangesAsync();
@@ -109,7 +110,7 @@ public class AttendanceController : ControllerBase
     /// Выгружает список пропусков (Status = Absent) для системы объяснительных.
     /// </summary>
     [HttpGet("absences")]
-    public async Task<ActionResult<List<AbsenceDto>>>GetAbsences([FromQuery] int? idLesson, [FromQuery] DateTime? date)
+    public async Task<ActionResult<List<AbsenceDto>>> GetAbsences([FromQuery] int? idLesson, [FromQuery] DateTime? date)
     {
         var query = _db.AttendanceRecords.Where(r => r.Status == "Absent");
 
@@ -119,11 +120,11 @@ public class AttendanceController : ControllerBase
         if (date.HasValue)
         {
             var start = date.Value.Date;
-            var end = start.AddDays(1);
-            query = query.Where(
+            var end = start.AddDays(
 
 
-r => r.LastUpdated >= start && r.LastUpdated < end);
+1);
+            query = query.Where(r => r.LastUpdated >= start && r.LastUpdated < end);
         }
 
         var result = await query
@@ -149,6 +150,7 @@ r => r.LastUpdated >= start && r.LastUpdated < end);
             return NotFound("Запись посещаемости не найдена");
 
         record.ExcuseStatus = req.ExcuseStatus;
+        record.LastUpdated = DateTime.Now;
 
         await _db.SaveChangesAsync();
         return Ok(record);
