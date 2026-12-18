@@ -4,7 +4,7 @@
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
       mc:Ignorable="d" 
-      d:DesignHeight="480" d:DesignWidth="920"
+      d:DesignHeight="560" d:DesignWidth="1020"
       Title="Учёт посещаемости" Background="#F3F4F6" FontFamily="Segoe UI">
     <Grid Margin="20">
         <Grid.RowDefinitions>
@@ -22,16 +22,24 @@
 
                 <!-- Текущий преподаватель и выход -->
                 <Grid Grid.Row="0" Margin="0,0,0,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
                     <TextBlock x:Name="CurrentTeacherText"
+                               Grid.Column="0"
                                Text="Преподаватель: —"
                                FontSize="14"
                                FontWeight="SemiBold"
                                Foreground="#111827"
-                               VerticalAlignment="Center" />
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               Margin="0,0,12,0" />
 
                     <Button x:Name="LogoutButton"
+                            Grid.Column="1"
                             Content="Сменить преподавателя"
-                            HorizontalAlignment="Right"
                             Padding="12,0"
                             Height="30"
                             FontSize="12"
@@ -50,17 +58,25 @@
                     </Button>
                 </Grid>
 
-                <!-- Выбор группы и пары -->
+                <!-- Выбор группы, пары и кнопки действий (разведены по колонкам, не накладываются) -->
                 <Grid Grid.Row="1">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
                         <TextBlock Text="Группа:" FontSize="13" FontWeight="Medium" Foreground="#374151" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <ComboBox x:Name="GroupComboBox" Width="120" Height="36" FontSize="14" Foreground="#111827" VerticalContentAlignment="Center" Margin="0,0,14,0" />
 
                         <TextBlock Text="Пара:" FontSize="13" FontWeight="Medium" Foreground="#374151" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <ComboBox x:Name="PairComboBox" Width="240" Height="36" FontSize="14" Foreground="#111827" VerticalContentAlignment="Center" />
+                        <ComboBox x:Name="PairComboBox" Width="250" Height="36" FontSize="14" Foreground="#111827" VerticalContentAlignment="Center" />
                     </StackPanel>
 
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right
+
+
+" VerticalAlignment="Center">
                         <Button x:Name="LogsButton" Content="Логи" Margin="0,0,10,0" Width="82" Height="38" FontSize="14" FontWeight="SemiBold" Foreground="#374151" Background="#F3F4F6" BorderBrush="#D1D5DB" BorderThickness="1" Cursor="Hand" Click="LogsButton_Click">
                             <Button.Resources>
                                 <Style TargetType="Border">
@@ -69,7 +85,7 @@
                             </Button.Resources>
                         </Button>
 
-                        <Button x:Name="CreateAttendanceTable" Content="Недельная ведомость" Margin="0,0,10,0" Width="165" Height="38" FontSize="14" FontWeight="SemiBold" Foreground="#FFFFFF" Background="#2563EB" BorderThickness="0" Cursor="Hand" Click="CreateAttendanceTable_Click">
+                        <Button x:Name="CreateAttendanceTable" Content="Недельная ведомость" Margin="0,0,10,0" Width="168" Height="38" FontSize="14" FontWeight="SemiBold" Foreground="#FFFFFF" Background="#2563EB" BorderThickness="0" Cursor="Hand" Click="CreateAttendanceTable_Click">
                             <Button.Resources>
                                 <Style TargetType="Border">
                                     <Setter Property="CornerRadius" Value="6"/>
@@ -105,8 +121,13 @@
                 </Grid.RowDefinitions>
 
                 <Grid Grid.Row="0" Margin="0,0,0,12">
-                    <TextBlock Text="Ведомость посещаемости" FontSize="16" FontWeight="SemiBold" Foreground="#111827" VerticalAlignment="Center" />
-                    <Button x:Name="StudentQrButton" Content="QR для студента (30 сек)" HorizontalAlignment="Right" Width="185" Height="32" FontSize="13" FontWeight="SemiBold" Foreground="#FFFFFF" Background="#EA580C" BorderThickness="0" Cursor="Hand" Click="StudentQrButton_Click">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0" Text="Ведомость посещаемости" FontSize="16" FontWeight="SemiBold" Foreground="#111827" VerticalAlignment="Center" />
+                    <Button x:Name="StudentQrButton" Grid.Column="1" Content="QR для студента (30 сек)" Width="185" Height="32" FontSize="13" FontWeight="SemiBold" Foreground="#FFFFFF" Background="#EA580C" BorderThickness="0" Cursor="Hand" Click="StudentQrButton_Click">
                         <Button.Resources>
                             <Style TargetType="Border">
                                 <Setter Property="CornerRadius" Value="6"/>
@@ -116,10 +137,13 @@
                 </Grid>
 
                 <DataGrid x:Name="AttendanceGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" Background="#FFFFFF" BorderBrush="#E5E7EB" BorderThickness="1" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#F3F4F6" HeadersVisibility="Column" RowHeight="36">
+
+
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="Студент" Binding="{Binding FullName}" Width="*" />
                         <DataGridTextColumn Header="Статус" Binding="{Binding Status}" Width="140" />
                         <DataGridTextColumn Header="Время отметки" Binding="{Binding Time}" Width="140" />
+                        <DataGridTextColumn Header="Повторная отметка" Binding="{Binding RepeatTime}" Width="170" />
                     </DataGrid.Columns>
                 </DataGrid>
             </Grid>

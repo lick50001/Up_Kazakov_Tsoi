@@ -17,6 +17,7 @@ namespace AttendanceDesktop.Pages
         public string FullName { get; set; }
         public string Status { get; set; }
         public string Time { get; set; }
+        public string RepeatTime { get; set; }
     }
 
     public class LessonPairOption
@@ -112,8 +113,6 @@ namespace AttendanceDesktop.Pages
 
         private void LogoutButton_Click(object sender, RoutedEventArgs e)
         {
-
-
             _refreshTimer.Stop();
             ActionLogger.Add("Выход", "Преподаватель вышел: " + TeacherSession.DisplayName);
             TeacherSession.Clear();
@@ -161,7 +160,6 @@ namespace AttendanceDesktop.Pages
 
             if (TeacherSession.IsLoggedIn)
             {
-                // Берём только те группы, в которых у текущего преподавателя есть пары/предметы
                 Dictionary<string, string> normalizedToName = new Dictionary<string, string>();
 
                 foreach (ScheduleLessonItem lesson in _teacherLessons)
@@ -173,7 +171,6 @@ namespace AttendanceDesktop.Pages
                     }
                 }
 
-                // Если группа есть в базе студентов, берём её точное отображаемое имя
                 foreach (StudentItemDto student in _allStudents)
                 {
                     string norm = ScheduleApiContext.NormalizeGroupName(student.GroupName);
@@ -314,10 +311,7 @@ namespace AttendanceDesktop.Pages
                 .ToList();
         }
 
-        private int
-
-
-? GetSelectedLessonId()
+        private int? GetSelectedLessonId()
         {
             LessonPairOption option = PairComboBox.SelectedItem as LessonPairOption;
             if (option == null)
@@ -351,8 +345,9 @@ namespace AttendanceDesktop.Pages
                         recordsByStudent[rec.IdStudent] = rec;
                     }
                 }
-                catch
+                catch (Exception ex)
                 {
+                    ActionLogger.Add("Ошибка", "Ошибка загрузки посещаемости пары #" + idLesson.Value + ": " + ex.Message);
                 }
             }
 
@@ -367,7 +362,8 @@ namespace AttendanceDesktop.Pages
                         IdStudent = student.Id,
                         FullName = student.FullName,
                         Status = FormatStatus(rec.Status),
-                        Time = rec.CheckInTime.HasValue ? rec.CheckInTime.Value.ToString("HH:mm:ss") : "—"
+                        Time = rec.CheckInTime.HasValue ? rec.CheckInTime.Value.ToString("HH:mm:ss") : "—",
+                        RepeatTime = FormatRepeatTime(rec)
                     });
                 }
                 else
@@ -377,7 +373,8 @@ namespace AttendanceDesktop.Pages
                         IdStudent = student.Id,
                         FullName = student.FullName,
                         Status = "Не отмечен",
-                        Time = "—"
+                        Time = "—",
+                        RepeatTime = "—"
                     });
                 }
             }
@@ -388,6 +385,28 @@ namespace AttendanceDesktop.Pages
             {
                 AttendanceGrid.SelectedItem = rows.FirstOrDefault(r => r.IdStudent == selectedStudentId.Value);
             }
+        }
+
+        private string FormatRepeatTime(AttendanceRecordDto rec)
+        {
+            if (rec == null || string.IsNullOrWhiteSpace(rec.Status))
+                return "—";
+
+            string normalized = rec.Status.Trim().ToLowerInvariant();
+            if (normalized != "present")
+                return "—";
+
+            if (rec.IsRecovered && rec.LastUpdated.HasValue)
+                return rec.LastUpdated.Value.ToString("HH:mm:ss") + " (восст.)";
+
+            if (rec.CheckInTime.HasValue && rec.LastUpdated.HasValue)
+            {
+                double diffSeconds = (rec.LastUpdated.Value - rec.CheckInTime.Value).TotalSeconds;
+                if (diffSeconds >= 2.0)
+                    return rec.LastUpdated.Value.ToString("HH:mm:ss");
+            }
+
+            return "—";
         }
 
         private string FormatStatus(string status)
@@ -497,9 +516,7 @@ namespace AttendanceDesktop.Pages
                 QrCheckResponse check = await _api.CreateCheckQrAsync(idLesson.Value, selectedRow.IdStudent);
 
                 if (_qrWindow == null || !_qrWindow.IsLoaded)
-                    _qrWindow = new QrWindow();
-
-                _qrWindow.Show();
+                    _qrWindow = new QrWindow(); _qrWindow.Show();
                 _qrWindow.StartSingleStudentCheck(check.Token, selectedRow.FullName);
 
                 _refreshTimer.Start();
