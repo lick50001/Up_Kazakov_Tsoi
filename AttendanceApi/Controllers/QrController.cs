@@ -36,15 +36,30 @@ public class QrController : ControllerBase
         if (record == null)
             return StatusCode(403, "Вы не числитесь на этой паре");
 
+        var now = DateTime.Now;
         record.Status = "Present";
-        record.CheckInTime ??= DateTime.Now;
-        record.LastUpdated = DateTime.Now;
 
-        if (qr.TokenType == "ManualRecovery") record.IsRecovered = true;
-        if (qr.TokenType != "Initial") qr.IsUsed = true;
+        if (record.CheckInTime == null)
+            record.CheckInTime = now;
+
+        record.LastUpdated = now;
+
+        if (qr.TokenType == "ManualRecovery")
+            record.IsRecovered = true;
+
+        if (qr.TokenType != "Initial")
+            qr.IsUsed = true;
 
         await _db.SaveChangesAsync();
-        return Ok(new { Message = "Отметка принята", record.Status, record.CheckInTime });
+        return Ok(new
+        {
+            Message = "Отметка принята",
+            record.IdLesson,
+            record.Status,
+            record.CheckInTime,
+            record.LastUpdated,
+            record.IsRecovered
+        });
     }
 
     /// <summary>
@@ -91,6 +106,7 @@ public class QrController : ControllerBase
 
             if (candidates.Count == 0)
                 return NoContent();
+
 
             targetStudentId = candidates[Random.Shared.Next(candidates.Count)];
         }

@@ -20,18 +20,17 @@ public class AttendanceController : ControllerBase
     /// <summary>
     /// Запускает пару: создаёт записи со статусом Absent для всех студентов и генерирует стартовый QR-код на 10 минут.
     /// </summary>
-    /// <param name="req">ID пары и список ID студентов на ней.</param>
-    /// <response code="200">Пара запущена, возвращён стартовый QR-токен и время его истечения.</response>
     [HttpPost("start")]
     public async Task<IActionResult> StartLesson(StartLessonRequest req)
     {
+        var distinctStudentIds = req.StudentIds.Distinct().ToList();
+
         var existingStudentIds = await _db.StudentDevices
-            .Where(s => req.StudentIds.Contains(s.IdStudent))
+            .Where(s => distinctStudentIds.Contains(s.IdStudent))
             .Select(s => s.IdStudent)
             .ToListAsync();
 
-        var missingStudents = req.StudentIds
-            .Distinct()
+        var missingStudents = distinctStudentIds
             .Except(existingStudentIds)
             .Select(id => new StudentDevice { IdStudent = id, DeviceId = null })
             .ToList();
@@ -42,22 +41,12 @@ public class AttendanceController : ControllerBase
             await _db.SaveChangesAsync();
         }
 
-        var existingDevices = await _db.StudentDevices
-            .Where(s => req.StudentIds.Contains(s.IdStudent))
-            .Select(s => s.IdStudent)
-            .ToListAsync();
-
-        foreach (var id in req.StudentIds.Except(existingDevices))
-            _db.StudentDevices.Add(new StudentDevice { IdStudent = id, DeviceId = null });
-
-        await _db.SaveChangesAsync();
-
         var existingRecords = await _db.AttendanceRecords
             .Where(r => r.IdLesson == req.IdLesson)
             .Select(r => r.IdStudent)
             .ToListAsync();
 
-        foreach (var id in req.StudentIds.Except(existingRecords))
+        foreach (var id in distinctStudentIds.Except(existingRecords))
         {
             _db.AttendanceRecords.Add(new AttendanceRecord
             {
@@ -84,8 +73,6 @@ public class AttendanceController : ControllerBase
     /// <summary>
     /// Возвращает журнал посещаемости по конкретной паре.
     /// </summary>
-    /// <param name="idLesson">ID пары.</param>
-    /// <response code="200">Список записей посещаемости, отсортированный по ID студента.</response>
     [HttpGet("lesson/{idLesson:int}")]
     public async Task<IActionResult> GetLessonAttendance(int idLesson)
     {
@@ -100,9 +87,6 @@ public class AttendanceController : ControllerBase
     /// <summary>
     /// Ручная отметка студента преподавателем. Устанавливает Present и флаг IsRecovered.
     /// </summary>
-    /// <param name="req">ID пары и ID студента.</param>
-    /// <response code="200">Статус студента обновлён на Present.</response>
-    /// <response code="404">Студент не найден в списке этой пары.</response>
     [HttpPost("recover")]
     public async Task<IActionResult> RecoverStudent(RecoverStudentRequest req)
     {
@@ -111,22 +95,21 @@ public class AttendanceController : ControllerBase
 
         if (record == null) return NotFound("Студент не найден на этой паре");
 
+        var now = DateTime.Now;
         record.Status = "Present";
+        record.CheckInTime ??= now;
         record.IsRecovered = true;
-        record.LastUpdated = DateTime.Now;
+        record.LastUpdated = now;
 
         await _db.SaveChangesAsync();
         return Ok(record);
     }
 
     /// <summary>
-    /// Выгружает список пропусков (Status = Absent) для системы объяснительных. Возвращает только ID пары и ID студента.
+    /// Выгружает список пропусков (Status = Absent) для системы объяснительных.
     /// </summary>
-    /// <param name="idLesson">Необязательный фильтр по ID пары.</param>
-    /// <param name="date">Необязательный фильтр по дате (формат YYYY-MM-DD).</param>
-    /// <response code="200">Список пар (IdLesson, IdStudent) с пропусками.</response>
     [HttpGet("absences")]
-    public async Task<ActionResult<List<AbsenceDto>>> GetAbsences([FromQuery] int? idLesson, [FromQuery] DateTime? date)
+    public async Task<ActionResult<List<AbsenceDto>>>GetAbsences([FromQuery] int? idLesson, [FromQuery] DateTime? date)
     {
         var query = _db.AttendanceRecords.Where(r => r.Status == "Absent");
 
@@ -137,7 +120,10 @@ public class AttendanceController : ControllerBase
         {
             var start = date.Value.Date;
             var end = start.AddDays(1);
-            query = query.Where(r => r.LastUpdated >= start && r.LastUpdated < end);
+            query = query.Where(
+
+
+r => r.LastUpdated >= start && r.LastUpdated < end);
         }
 
         var result = await query
@@ -148,12 +134,8 @@ public class AttendanceController : ControllerBase
     }
 
     /// <summary>
-    /// Устанавливает статус объяснительной для студента на конкретной паре.
+    /// Устанавливает статус объяснительной: null - нет объяснительной, 0 - неуважительная, 1 - уважительная.
     /// </summary>
-    /// <param name="req">Id пары, Id студента и статус null - нет объяснительной, 0 - неуважиельная причина, 1 - уважиельная причин </param>
-    /// <response code="200">Статус обновлен.</response>
-    /// <response code="400">Некоректное значение(допустимо только null, 0 или 1).</response>
-    /// <response code="404">Запись посещаемости для студента и пары не найдена.</response>
     [HttpPatch("excuse-status")]
     public async Task<IActionResult> UpdateExcuseStatus(UpdateExcuseStatusRequest req)
     {
