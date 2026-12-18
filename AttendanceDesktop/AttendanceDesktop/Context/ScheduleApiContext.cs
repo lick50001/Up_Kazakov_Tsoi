@@ -5,7 +5,9 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
+using AttendanceDesktop.Pages;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace AttendanceDesktop.Context
 {
@@ -38,6 +40,7 @@ namespace AttendanceDesktop.Context
         public long EmployeeId { get; set; }
         public long UserId { get; set; }
         public string PositionName { get; set; }
+        public string PersonnelNumber { get; set; }
         public string EmploymentStatus { get; set; }
         public HiringUserDto User { get; set; }
     }
@@ -50,6 +53,7 @@ namespace AttendanceDesktop.Context
         public string MiddleName { get; set; }
         public string LastName { get; set; }
         public string Login { get; set; }
+        public string PersonnelNumber { get; set; }
         public string Email { get; set; }
         public int RoleId { get; set; }
         public string Password { get; set; }
@@ -132,7 +136,7 @@ namespace AttendanceDesktop.Context
             _hiringClient = new HttpClient
             {
                 BaseAddress = new Uri(HiringBaseUrl),
-                Timeout = TimeSpan.FromSeconds(6)
+                Timeout = TimeSpan.FromSeconds(8)
             };
         }
 
@@ -169,6 +173,86 @@ namespace AttendanceDesktop.Context
             return sb.ToString();
         }
 
+        private static string ToLatinLookalikes(string input)
+        {
+            if (string.IsNullOrEmpty(input))
+                return input;
+
+            StringBuilder sb = new StringBuilder(input.Length);
+            foreach (char ch in input)
+            {
+                switch (ch)
+                {
+                    case 'А': sb.Append('A'); break;
+                    case 'а': sb.Append('a'); break;
+                    case 'В': sb.Append('B'); break;
+                    case 'С': sb.Append('C'); break;
+                    case 'с': sb.Append('c'); break;
+                    case 'Е': sb.Append('E'); break;
+                    case 'е': sb.Append('e'); break;
+                    case 'Н': sb.Append('H'); break;
+                    case 'К': sb.Append('K'); break;
+                    case 'к': sb.Append('k'); break;
+                    case 'М': sb.Append('M'); break;
+                    case 'О': sb.Append('O'); break;
+                    case 'о': sb.Append('o'); break;
+                    case 'Р': sb.Append('P'); break;
+                    case 'р': sb.Append('p'); break;
+                    case 'Т': sb.Append('T'); break;
+                    case 'Х': sb.Append('X'); break;
+                    case 'х': sb.Append('x'); break;
+                    default: sb.Append(ch); break;
+                }
+            }
+            return sb.ToString();
+        }
+
+        private static string ToCyrillicLookalikes(string input)
+        {
+            if (string.IsNullOrEmpty(input))
+                return input;
+
+            StringBuilder sb = new StringBuilder(input.Length);
+            foreach (char ch in input)
+            {
+                switch (ch)
+                {
+                    case 'A': sb.Append('А'); break;
+                    case 'a': sb.Append('а'); break;
+                    case 'B': sb.Append('В'); break;
+                    case 'C': sb.Append('С'); break;
+                    case 'c': sb.Append('с'); break;
+                    case 'E': sb.Append('Е'); break;
+                    case 'e': sb.Append('е'); break;
+                    case 'H': sb.Append('Н'); break;
+
+
+                    case 'K': sb.Append('К'); break;
+                    case 'k': sb.Append('к'); break;
+                    case 'M': sb.Append('М'); break;
+                    case 'O': sb.Append('О'); break;
+                    case 'o': sb.Append('о'); break;
+                    case 'P': sb.Append('Р'); break;
+                    case 'p': sb.Append('р'); break;
+                    case 'T': sb.Append('Т'); break;
+                    case 'X': sb.Append('Х'); break;
+                    case 'x': sb.Append('х'); break;
+                    default: sb.Append(ch); break;
+                }
+            }
+            return sb.ToString();
+        }
+
+        private static bool EqualsNormalizedLogin(string a, string b)
+        {
+            if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b))
+                return false;
+
+            string normA = ToLatinLookalikes(a.Trim()).ToUpperInvariant();
+            string normB = ToLatinLookalikes(b.Trim()).ToUpperInvariant();
+            return normA == normB;
+        }
+
         private async Task<List<T>> GetListSafeAsync<T>(HttpClient client, string sourceName, string endpoint)
         {
             try
@@ -193,59 +277,7 @@ namespace AttendanceDesktop.Context
 
         public async Task<List<StudyTeacherDto>> GetTeachersAsync()
         {
-            Task < List < StudyTeacherDto>> studyTask = GetListSafeAsync<StudyTeacherDto>(_httpClient, "Расписание", "api/Teacher");
-            Task < List < HiringEmployeeDto>> hiringTask = GetListSafeAsync<HiringEmployeeDto>(_hiringClient, "Найм", "api/Employees");
-
-            await Task.WhenAll(studyTask, hiringTask);
-
-            List<StudyTeacherDto> studyTeachers = studyTask.Result;
-            List<HiringEmployeeDto> hiringEmployees = hiringTask.Result;
-
-            if (hiringEmployees.Count > 0)
-            {
-                Dictionary<long, HiringEmployeeDto> byEmployeeId = new Dictionary<long, HiringEmployeeDto>();
-                foreach (HiringEmployeeDto emp in hiringEmployees)
-                {
-                    if (emp.EmployeeId > 0 && !byEmployeeId.ContainsKey(emp.EmployeeId))
-                        byEmployeeId[emp.EmployeeId] = emp;
-                }
-
-                foreach (StudyTeacherDto teacher in studyTeachers)
-                {
-                    HiringEmployeeDto matchedEmp = null;
-
-                    if (teacher.EmployeeId.HasValue && teacher.EmployeeId.Value > 0)
-                    {
-                        byEmployeeId.TryGetValue(teacher.EmployeeId.Value, out matchedEmp);
-                    }
-
-                    if (matchedEmp == null && !string.IsNullOrWhiteSpace(teacher.LastName
-
-
-))
-                    {
-                        matchedEmp = hiringEmployees.FirstOrDefault(e =>
-                            e.User != null &&
-                            string.Equals((e.User.LastName ?? "").Trim(), teacher.LastName.Trim(), StringComparison.OrdinalIgnoreCase) &&
-                            (string.IsNullOrWhiteSpace(teacher.FirstName) ||
-                             string.Equals((e.User.FirstName ?? "").Trim(), teacher.FirstName.Trim(), StringComparison.OrdinalIgnoreCase)));
-                    }
-
-                    if (matchedEmp != null && matchedEmp.User != null)
-                    {
-                        if (!teacher.EmployeeId.HasValue || teacher.EmployeeId.Value <= 0)
-                            teacher.EmployeeId = matchedEmp.EmployeeId;
-
-                        if (string.IsNullOrWhiteSpace(teacher.Email))
-                            teacher.Email = matchedEmp.User.Email;
-
-                        if (string.IsNullOrWhiteSpace(teacher.Login))
-                            teacher.Login = matchedEmp.User.Login;
-                    }
-                }
-            }
-
-            return studyTeachers;
+            return await GetListSafeAsync<StudyTeacherDto>(_httpClient, "Расписание", "api/Teacher");
         }
 
         public async Task<StudyTeacherDto> LoginTeacherAsync(string login, string password)
@@ -256,78 +288,233 @@ namespace AttendanceDesktop.Context
             if (string.IsNullOrWhiteSpace(cleanLogin))
                 return null;
 
-            List<StudyTeacherDto> teachers = await GetTeachersAsync();
+            List<string> loginVariants = new List<string> { cleanLogin };
+            string latinVariant = ToLatinLookalikes(cleanLogin);
+            string cyrillicVariant = ToCyrillicLookalikes(cleanLogin);
 
-            // Сначала ищем записи с привязанным EmployeeId > 0 (чтобы обходить дубли с employeeId = 0)
-            List<StudyTeacherDto> ordered = teachers
+            if (!loginVariants.Contains(latinVariant)) loginVariants.Add(latinVariant);
+            if (!loginVariants.Contains(cyrillicVariant)) loginVariants.Add(cyrillicVariant);
+
+            StudyTeacherDto hiringTeacher = null;
+            foreach (string candidateLogin in loginVariants)
+            {
+                hiringTeacher = await TryIntegrationEmployeeLoginAsync(candidateLogin, cleanPassword);
+                if (hiringTeacher != null)
+                    break;
+            }
+
+            List<StudyTeacherDto> studyTeachers = await GetTeachersAsync();
+
+            if (hiringTeacher != null)
+            {
+                StudyTeacherDto matchedStudy = MatchStudyTeacher(studyTeachers, hiringTeacher);
+                if (matchedStudy != null)
+                {
+                    if (!matchedStudy.EmployeeId.HasValue || matchedStudy.EmployeeId.Value <= 0)
+                        matchedStudy.EmployeeId = hiringTeacher.EmployeeId;
+                    if (string.IsNullOrWhiteSpace(matchedStudy.Login))
+                        matchedStudy.Login = hiringTeacher.Login;
+
+
+                    if (string.IsNullOrWhiteSpace(matchedStudy.Email))
+                        matchedStudy.Email = hiringTeacher.Email;
+                    if (string.IsNullOrWhiteSpace(matchedStudy.PersonnelNumber))
+                        matchedStudy.PersonnelNumber = hiringTeacher.PersonnelNumber;
+
+                    ActionLogger.Add("Вход", "Сотрудник найма сопоставлен со StudyBD TeacherId=" + matchedStudy.Id);
+                    return matchedStudy;
+                }
+
+                ActionLogger.Add("Вход", "Авторизован через найм (EmployeeId=" + (hiringTeacher.EmployeeId ?? 0) + "), в StudyBD пока не синхронизирован");
+                return hiringTeacher;
+            }
+
+            List<HiringEmployeeDto> hiringEmployees = await GetListSafeAsync<HiringEmployeeDto>(_hiringClient, "Найм", "api/Employees");
+            bool existsInHiring = hiringEmployees.Any(e =>
+                EqualsNormalizedLogin(e.PersonnelNumber, cleanLogin) ||
+                (e.User != null && (EqualsNormalizedLogin(e.User.Login, cleanLogin) || EqualsNormalizedLogin(e.User.Email, cleanLogin))));
+
+            if (existsInHiring)
+            {
+                ActionLogger.Add("Вход", "Пользователь " + cleanLogin + " найден в найме, но пароль не подошёл");
+                return null;
+            }
+
+            // 3. Запасной вход для старых преподавателей из StudyBD (без записи в найме, например по фамилии "Ощепков")
+            StudyTeacherDto fallbackTeacher = studyTeachers
                 .OrderByDescending(t => t.EmployeeId.HasValue && t.EmployeeId.Value > 0)
                 .ThenBy(t => t.Id)
-                .ToList();
+                .FirstOrDefault(t =>
+                    (!string.IsNullOrWhiteSpace(t.Email) &&
+                     string.Equals(t.Email.Trim(), cleanLogin, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(t.LastName) &&
+                     string.Equals(t.LastName.Trim(), cleanLogin, StringComparison.OrdinalIgnoreCase)));
 
-            StudyTeacherDto matched = ordered.FirstOrDefault(t =>
-                (!string.IsNullOrWhiteSpace(t.Login) &&
-                 string.Equals(t.Login.Trim(), cleanLogin, StringComparison.OrdinalIgnoreCase)) ||
-                (!string.IsNullOrWhiteSpace(t.Email) &&
-                 string.Equals(t.Email.Trim(), cleanLogin, StringComparison.OrdinalIgnoreCase)) ||
-                (!string.IsNullOrWhiteSpace(t.LastName) &&
-                 string.Equals(t.LastName.Trim(), cleanLogin, StringComparison.OrdinalIgnoreCase)));
-
-            if (matched == null)
+            if (fallbackTeacher == null)
                 return null;
 
-            if (matched.EmployeeId.HasValue && matched.EmployeeId.Value > 0 &&
-                (!string.IsNullOrWhiteSpace(matched.Login) || !string.IsNullOrWhiteSpace(matched.Email)))
-            {
-                string authLogin = !string.IsNullOrWhiteSpace(matched.Login) ? matched.Login.Trim() : matched.Email.Trim();
-                bool? hiringAuthOk = await TryVerifyHiringPasswordAsync(authLogin, cleanPassword);
-                if (hiringAuthOk == false)
-                    return null;
-            }
-            else if (!string.IsNullOrEmpty(matched.Password) && matched.Password != cleanPassword)
-            {
+            if (!string.IsNullOrEmpty(fallbackTeacher.Password) && fallbackTeacher.Password != cleanPassword)
                 return null;
-            }
 
-            return matched;
+            return fallbackTeacher;
         }
 
-        private async Task<bool?> TryVerifyHiringPasswordAsync(string login, string password)
+        private async Task<StudyTeacherDto> TryIntegrationEmployeeLoginAsync(string login, string password)
         {
             try
             {
-                string json = JsonConvert.SerializeObject(new
+                string payload = JsonConvert.SerializeObject(new
                 {
                     login = login,
                     password = password
                 });
 
-                using (StringContent content = new StringContent(json, Encoding.UTF8, "application/json"))
+                using (StringContent content = new StringContent(payload, Encoding.UTF8, "application/json"))
                 {
-                    HttpResponseMessage response = await _hiringClient.PostAsync("api/Auth/login", content);
+                    HttpResponseMessage response = await _hiringClient.PostAsync("api/integration/employee", content);
+                    string body = await response.Content.ReadAsStringAsync();
 
-                    if (response.IsSuccessStatusCode)
+                    if (!response.IsSuccessStatusCode)
                     {
-                        ActionLogger.Add("Найм", "Пароль подтверждён через TeacherHiring API для " + login);
-
-
-                        return true;
+                        ActionLogger.Add("Найм", "POST api/integration/employee (" + login + ") -> HTTP " + (int)response.StatusCode + " " + TrimShort(body));
+                        return null;
                     }
 
-                    if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
-                    {
-                        ActionLogger.Add("Найм", "Неверный пароль в TeacherHiring API для " + login);
-                        return false;
-                    }
-
-                    ActionLogger.Add("Найм", "api/Auth/login вернул HTTP " + (int)response.StatusCode + ", вход по сопоставлению");
-                    return null;
+                    ActionLogger.Add("Найм", "Успешный вход через api/integration/employee для " + login);
+                    return ParseIntegrationEmployeeResponse(body, login);
                 }
             }
             catch (Exception ex)
             {
-                ActionLogger.Add("Найм", "Проверка пароля недоступна: " + ex.Message);
+                ActionLogger.Add("Найм", "Ошибка api/integration/employee: " + ex.Message);
                 return null;
             }
+        }
+
+        private StudyTeacherDto ParseIntegrationEmployeeResponse(string rawJson, string usedLogin)
+        {
+            StudyTeacherDto dto = new StudyTeacherDto
+            {
+                Login = usedLogin,
+                LastName = usedLogin
+            };
+
+            if (string.IsNullOrWhiteSpace(rawJson))
+                return dto;
+
+            try
+            {
+                JObject root = JObject.Parse(rawJson);
+                JObject empObj = (root["employee"] as JObject) ?? (root["data"] as JObject) ?? root;
+                JObject userObj = (empObj["user"] as JObject) ?? (root["user"] as JObject) ?? empObj;
+
+                long employeeId = ReadLong(empObj, "employeeId", "id");
+                if (employeeId == 0)
+                    employeeId = ReadLong(root, "employeeId", "id");
+
+                string firstName = ReadString(userObj, "firstName", "name");
+                string lastName = ReadString(userObj, "lastName", "surname");
+                string middleName = ReadString(userObj, "middleName", "patronymic");
+                string fullName = ReadString(empObj, "fullName", "fio");
+                if (string.IsNullOrWhiteSpace(fullName))
+                    fullName = ReadString(root, "fullName", "fio");
+
+                if (string.IsNullOrWhiteSpace(lastName) && !string.IsNullOrWhiteSpace(fullName))
+                {
+                    string[] parts = fullName.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length > 0) lastName = parts[0];
+                    if (parts.Length > 1) firstName = parts[1];
+                    if (parts.Length > 2) middleName = parts[2];
+                }
+
+                dto.EmployeeId = employeeId > 0 ? (long?)employeeId : null;
+                dto.Id = employeeId > 0 ? (int)employeeId : 0;
+                dto.FirstName = firstName;
+                dto.LastName = !string.IsNullOrWhiteSpace(lastName) ? lastName : usedLogin;
+                dto.MiddleName = middleName;
+                dto.Login = ReadString(userObj, "login") ?? usedLogin;
+                dto.Email = ReadString(userObj, "email");
+                dto.PersonnelNumber = ReadString(empObj, "personnelNumber");
+                dto.RoleId = (int)ReadLong(userObj, "roleId");
+            }
+            catch (Exception ex)
+            {
+                ActionLogger.Add("Найм", "Не удалось разобрать ответ integration/employee: " + ex.Message);
+            }
+
+            return dto;
+        }
+
+        private StudyTeacherDto MatchStudyTeacher(List<StudyTeacherDto> studyTeachers, StudyTeacherDto hiringTeacher)
+        {
+            if (studyTeachers == null || studyTeachers.Count == 0 || hiringTeacher == null)
+                return null;
+
+            if (hiringTeacher.EmployeeId.HasValue && hiringTeacher.EmployeeId.Value > 0)
+            {
+                StudyTeacherDto byEmpId = studyTeachers.FirstOrDefault(t =>
+                    t.EmployeeId.HasValue && t.EmployeeId.Value == hiringTeacher.EmployeeId.Value);
+                if (byEmpId != null)
+                    return byEmpId;
+            }
+
+            if (!string.IsNullOrWhiteSpace(hiringTeacher.LastName))
+            {
+                List<StudyTeacherDto> ordered = studyTeachers
+                    .OrderByDescending(t => t.EmployeeId.HasValue && t.EmployeeId.Value > 0)
+                    .ThenBy(t => t.Id)
+                    .ToList();
+
+                if (!string.IsNullOrWhiteSpace(hiringTeacher.FirstName))
+                {
+                    StudyTeacherDto byFullName = ordered.FirstOrDefault(t =>
+                        string.Equals((t.LastName ?? "").Trim(), hiringTeacher.LastName.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals((t.FirstName ?? "").Trim(), hiringTeacher.FirstName.Trim(), StringComparison.OrdinalIgnoreCase));
+                    if (byFullName != null)
+                        return byFullName;
+                }
+
+                StudyTeacherDto byLastName = ordered.FirstOrDefault(t =>
+                    string.Equals((t.LastName ?? "").Trim(), hiringTeacher.LastName.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (byLastName != null)
+                    return byLastName;
+            }
+
+            return null;
+        }
+
+        private static string ReadString(JObject obj, params string[] keys)
+        {
+            if (obj == null)
+                return null;
+
+            foreach (string key in keys)
+            {
+                JProperty prop = obj.Properties().FirstOrDefault(p => string.Equals(p.Name, key, StringComparison.OrdinalIgnoreCase));
+                if (prop != null && prop.Value != null && prop.Value.Type != JTokenType.Null)
+                {
+                    string val = prop.Value.ToString().Trim();
+                    if (!string.IsNullOrEmpty(val))
+                        return val;
+                }
+            }
+            return null;
+        }
+
+        private static long ReadLong(JObject obj, params string[] keys)
+        {
+            string str = ReadString(obj, keys);
+            long parsed;
+            return long.TryParse(str, out parsed) ? parsed : 0;
+        }
+
+        private static string TrimShort(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                return "";
+
+            string clean = text.Replace("\r", " ").Replace("\n", " ").Trim();
+            return clean.Length > 120 ? clean.Substring(0, 120) + "..." : clean;
         }
 
         public async Task<List<ScheduleLessonItem>> GetScheduleLessonsAsync()
