@@ -560,12 +560,8 @@ namespace AttendanceDesktop.Context
                 string keys = string.Join(", ", rawSchedules[0].Properties().Select(p => p.Name));
                 ActionLogger.Add("Расписание", "Поля Schedule[0]: " + keys);
             }
-            if (rawLinks.Count > 0)
-            {
-                string keys = string.Join(", ", rawLinks[0].Properties().Select(p => p.Name));
-                ActionLogger.Add("Расписание", "Поля TeacherSubjects[0]: " + keys);
-            }
 
+            // Если в GET /api/Schedule нет вложенных scheduleTeachers/дисциплин — догружаем /api/Schedule/{id}/info
             Dictionary<int, JObject> scheduleInfos = new Dictionary<int, JObject>();
             List<int> idsNeedingInfo = new List<int>();
             foreach (JObject sch in rawSchedules)
@@ -612,14 +608,15 @@ namespace AttendanceDesktop.Context
             }
 
             List<ScheduleLessonItem> result = new List<ScheduleLessonItem>();
-            HashSet<int> usedTeacherSubjectIds = new HashSet<int>();
 
             foreach (JObject rawSch in rawSchedules)
             {
                 int scheduleId = ReadInt(rawSch, "id", "scheduleId");
+                if (scheduleId <= 0)
+                    continue;
+
                 JObject infoObj = null;
-                if (scheduleId > 0)
-                    scheduleInfos.TryGetValue(scheduleId, out infoObj);
+                scheduleInfos.TryGetValue(scheduleId, out infoObj);
 
                 JObject sch = infoObj ?? rawSch;
                 int numberPair = ReadInt(sch, "numberPair", "pairNumber", "lessonNumber", "pair");
@@ -670,8 +667,6 @@ namespace AttendanceDesktop.Context
 
                         if (item != null)
                         {
-                            if (link != null && link.Id > 0)
-                                usedTeacherSubjectIds.Add(link.Id);
                             result.Add(item);
                             addedFromSchedule = true;
                         }
@@ -705,46 +700,12 @@ namespace AttendanceDesktop.Context
                         groupsById);
 
                     if (item != null)
-                    {
-                        if (link != null && link.Id > 0)
-                            usedTeacherSubjectIds.Add(link.Id);
                         result.Add(item);
-                    }
                 }
             }
 
-            Dictionary<string, int> nextPairByGroup = new Dictionary<string, int>();
-            foreach (ScheduleLessonItem existing in result)
-            {
-                string key = existing.TeacherId + "_" + NormalizeGroupName(existing.GroupName);
-                int currentMax;
-                if (!nextPairByGroup.TryGetValue(key, out currentMax) || existing.NumberPair > currentMax)
-                    nextPairByGroup[key] = existing.NumberPair;
-            }
-
-            foreach (StudyTeacherSubjectDto link in links)
-            {
-                if (usedTeacherSubjectIds.Contains(link.Id))
-                    continue;
-
-                ScheduleLessonItem item = BuildLessonItem(link, link.Id, 0, disciplinesById, teachersById, groupsById);
-                item.IsFromSchedule = false;
-
-                if (string.IsNullOrWhiteSpace(item.GroupName))
-                    continue;
-
-                string key = item.TeacherId + "_" + NormalizeGroupName(item.GroupName);
-                int nextPair;
-                nextPairByGroup.TryGetValue(key, out nextPair);
-                nextPair++;
-                nextPairByGroup[key] = nextPair;
-                item.NumberPair = nextPair;
-
-                result.Add(item);
-            }
-
             string teacherIdsLog = string.Join(", ", result.Select(r => r.TeacherId).Distinct().OrderBy(x => x));
-            ActionLogger.Add("Расписание", "Собрано пар: " + result.Count + " (TeacherId в парах: [" + teacherIdsLog + "])");
+            ActionLogger.Add("Расписание", "Собрано реальных пар из /api/Schedule: " + result.Count + " (TeacherId в парах: [" + teacherIdsLog + "])");
 
             return result;
         }
