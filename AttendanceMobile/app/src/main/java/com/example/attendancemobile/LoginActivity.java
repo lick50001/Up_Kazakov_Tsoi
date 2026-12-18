@@ -19,7 +19,8 @@ import okhttp3.Response;
 
 public class LoginActivity extends AppCompatActivity {
     public static final String BASE_URL = "https://9qgkrmv3-7230.euw.devtunnels.ms/";
-    public static final String STUDENTS_API_URL = "https://fwz6bms3-5080.euw.devtunnels.ms/";
+    public static final String STUDENTS_API_URL = "https://r9qndlvs-5080.euw.devtunnels.ms/";
+    public static final String SCHEDULE_API_URL = "https://15f4lggn-7079.eun1.devtunnels.ms/";
 
     private static final MediaType JSON_MEDIA = MediaType.get("application/json; charset=utf-8");
 
@@ -101,11 +102,10 @@ public class LoginActivity extends AppCompatActivity {
                     try {
                         JSONObject resJson = new JSONObject(rawBody);
                         int studentId = resJson.getInt("id");
-                        String fullName = resJson.
-
-
-                                optString("fullName", email);
+                        String fullName = resJson.optString("fullName", email);
                         bindDeviceAndFinish(studentId, fullName);
+
+
                     } catch (Exception e) {
                         runOnUiThread(() -> {
                             loginButton.setEnabled(true);

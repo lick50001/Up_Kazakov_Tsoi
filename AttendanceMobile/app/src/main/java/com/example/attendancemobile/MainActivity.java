@@ -21,6 +21,7 @@ import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 import com.journeyapps.barcodescanner.ScanContract;
 import com.journeyapps.barcodescanner.ScanOptions;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.IOException;
 import okhttp3.Call;
@@ -99,8 +100,10 @@ public class MainActivity extends AppCompatActivity {
         statusTextView.setText("Отправка отметки...");
 
         try {
+            String token = extractToken(qrPayload);
+
             JSONObject json = new JSONObject();
-            json.put("token", qrPayload.trim());
+            json.put("token", token);
             json.put("idStudent", session.getStudentId());
             json.put("deviceId", session.getDeviceId());
 
@@ -123,26 +126,188 @@ public class MainActivity extends AppCompatActivity {
                         statusTextView.setText("Ошибка сети: " + e.getMessage());
                     });
                 }
+
                 @Override
                 public void onResponse(Call call, Response response) throws IOException {
-                    String msg = response.body() != null ? response.body().string() : "";
-                    runOnUiThread(() -> {
-                        if (response.isSuccessful()) {
-                            statusTextView.setTextColor(Color.parseColor("#16A34A"));
-                            statusTextView.setText("Отметка успешно принята!");
-                        } else {
+                    String rawBody = response.body() != null ? response.body().string() : "";
+                    if (!response.isSuccessful()) {
+                        String cleanError = formatErrorMessage(rawBody, response.code());
+                        runOnUiThread(() -> {
                             statusTextView.setTextColor(Color.parseColor("#DC2626"));
-                            statusTextView.setText(msg.isEmpty()
-                                    ? "Код недействителен или истёк (HTTP " + response.code() + ")"
-                                    : msg);
-                        }
+                            statusTextView.setText(cleanError);
+                        });
+                        return;
+                    }
+
+                    int idLesson = -1;
+                    String checkInTime = "";
+                    String lastUpdated = "";
+                    boolean isRecovered = false;
+
+                    try {
+                        JSONObject res = new JSONObject(rawBody);
+                        idLesson = res.optInt("idLesson", -1);
+                        checkInTime = extractTime(res.optString("checkInTime", ""));
+                        lastUpdated = extractTime(res.optString("lastUpdated", ""));
+                        isRecovered = res.optBoolean("isRecovered", false);
+                    } catch (Exception ignored) {
+                    }
+
+                    boolean isRepeat = isRecovered ||
+                            (!checkInTime.isEmpty() && !lastUpdated.isEmpty() && !checkInTime.equals(lastUpdated));
+
+                    String header = isRepeat ? "Повторная отметка принята!" : "Отметка успешно принята!";
+                    String timeLine = isRepeat && !lastUpdated.isEmpty()
+                            ? ("Время повторной отметки: " + lastUpdated)
+                            : (!checkInTime.isEmpty() ? ("Время отметки: " + checkInTime) : "");
+
+                    StringBuilder sb = new StringBuilder(header);
+                    if (idLesson > 0) {
+                        sb.append("\nПара #").append(idLesson);
+                    }
+                    if (!timeLine.isEmpty()) {
+                        sb.append("\n").append(timeLine);
+                    }
+
+                    final String initialStatus = sb.toString();
+                    final int finalLessonId = idLesson;
+                    final String finalHeader = header;
+                    final String finalTimeLine = timeLine;
+
+                    runOnUiThread(() -> {
+                        statusTextView.setTextColor(Color.parseColor("#16A34A"));
+                        statusTextView.setText(initialStatus);
                     });
+
+                    if (finalLessonId > 0) {
+                        loadLessonDetails(finalLessonId, finalHeader, finalTimeLine);
+                    }
                 }
             });
         } catch (Exception e) {
             statusTextView.setTextColor(Color.parseColor("#DC2626"));
             statusTextView.setText("Ошибка: " + e.getMessage());
         }
+    }
+
+    private void loadLessonDetails(int idLesson, String header, String timeLine) {
+        Request request = new Request.Builder()
+                .url(LoginActivity.SCHEDULE_API_URL + "api/Schedule/" + idLesson)
+                .addHeader("X-Tunnel-Skip-AntiPhishing-Page", "true")
+                .get()
+                .build();
+
+        client.newCall(request).enqueue(new Callback() {
+            @Override
+            public void onFailure(Call call, IOException e) {
+
+
+// Оставляем уже отображённый статус с ID пары
+            }
+
+            @Override
+            public void onResponse(Call call, Response response) throws IOException {
+                if (!response.isSuccessful() || response.body() == null) return;
+                String raw = response.body().string();
+                try {
+                    JSONObject sch = new JSONObject(raw);
+                    int numberPair = sch.optInt("numberPair", 0);
+                    String disciplineName = "";
+
+                    JSONArray teachers = sch.optJSONArray("scheduleTeachers");
+                    if (teachers != null && teachers.length() > 0) {
+                        JSONObject st = teachers.optJSONObject(0);
+                        if (st != null) {
+                            JSONObject ts = st.optJSONObject("teacherSubjects");
+                            if (ts != null) {
+                                JSONObject disc = ts.optJSONObject("disciplines");
+                                if (disc != null) {
+                                    String code = disc.optString("code", "").trim();
+                                    String name = disc.optString("name", "").trim();
+                                    disciplineName = !code.isEmpty() ? (code + " " + name).trim() : name;
+                                }
+                            }
+                        }
+                    }
+
+                    StringBuilder detailed = new StringBuilder(header);
+                    if (numberPair > 0) {
+                        detailed.append("\nПара №").append(numberPair).append(" (ID ").append(idLesson).append(")");
+                    } else {
+                        detailed.append("\nПара #").append(idLesson);
+                    }
+                    if (!disciplineName.isEmpty()) {
+                        detailed.append("\n").append(disciplineName);
+                    }
+                    if (!timeLine.isEmpty()) {
+                        detailed.append("\n").append(timeLine);
+                    }
+
+                    final String updatedText = detailed.toString();
+                    runOnUiThread(() -> {
+                        statusTextView.setTextColor(Color.parseColor("#16A34A"));
+                        statusTextView.setText(updatedText);
+                    });
+                } catch (Exception ignored) {
+                }
+            }
+        });
+    }
+
+    private String extractToken(String qrPayload) {
+        String trimmed = qrPayload != null ? qrPayload.trim() : "";
+        if (trimmed.startsWith("{")) {
+            try {
+                JSONObject obj = new JSONObject(trimmed);
+                String token = obj.optString("token", "");
+                if (!token.isEmpty()) return token.trim();
+            } catch (Exception ignored) {
+            }
+        }
+        return trimmed;
+    }
+
+    private String extractTime(String isoDateTime) {
+        if (isoDateTime == null || isoDateTime.isEmpty()) return "";
+        int tIndex = isoDateTime.indexOf('T');
+        String timePart = tIndex >= 0 ? isoDateTime.substring(tIndex + 1) : isoDateTime;
+        int dotIndex = timePart.indexOf('.');
+        if (dotIndex >= 0) timePart = timePart.substring(0, dotIndex);
+        int plusIndex = timePart.indexOf('+');
+        if (plusIndex >= 0) timePart = timePart.substring(0, plusIndex);
+        int zIndex = timePart.indexOf('Z');
+        if (zIndex >= 0) timePart = timePart.substring(0, zIndex);
+        return timePart.trim();
+    }
+
+    private String formatErrorMessage(String rawBody, int httpCode) {
+        if (rawBody == null || rawBody.trim().isEmpty()) {
+            return "Код недействителен или истёк (HTTP " + httpCode + ")";
+        }
+
+        String trimmed = rawBody.trim();
+        if (trimmed.startsWith("{")) {
+            try {
+                JSONObject err = new JSONObject(trimmed);
+                String msg = err.optString("message", "");
+                if (msg.isEmpty()) msg = err.optString("title", "");
+                if (!msg.isEmpty()) return msg;
+            } catch (Exception ignored) {
+            }
+        }
+
+        // Убираем кавычки и обрезаем длинный стектрейс до первой строки
+        int newLine = trimmed.indexOf('\n');
+        if (newLine > 0) {
+            trimmed = trimmed.substring(0, newLine).trim();
+        }
+        if (trimmed.startsWith("\"") && trimmed.endsWith("\"") && trimmed.length() >= 2) {
+            trimmed = trimmed.substring(1, trimmed.length() - 1);
+        }
+        if (trimmed.length() > 180) {
+            trimmed = trimmed.substring(0, 180) + "...";
+        }
+        return trimmed;
     }
 
     private void createNotificationChannel() {
@@ -187,7 +352,8 @@ public class MainActivity extends AppCompatActivity {
 
         client.newCall(request).enqueue(new Callback() {
             @Override
-            public void onFailure(Call call, IOException e) {}
+            public void onFailure(Call call, IOException e) {
+            }
 
             @Override
             public void onResponse(Call call, Response response) throws IOException {
@@ -199,14 +365,12 @@ public class MainActivity extends AppCompatActivity {
                     if (!hasCheck) return;
 
                     String token = json.optString("token", "");
+                    int idLesson = json.optInt("idLesson", -1);
                     int secondsLeft = json.optInt("secondsLeft", 30);
 
-                    if (!token.isEmpty()
-
-
-                            && !token.equals(lastNotifiedToken)) {
+                    if (!token.isEmpty() && !token.equals(lastNotifiedToken)) {
                         lastNotifiedToken = token;
-                        runOnUiThread(() -> showCheckPushNotification(secondsLeft));
+                        runOnUiThread(() -> showCheckPushNotification(idLesson, secondsLeft));
                     }
                 } catch (Exception ignored) {
                 }
@@ -214,7 +378,7 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void showCheckPushNotification(int secondsLeft) {
+    private void showCheckPushNotification(int idLesson, int secondsLeft) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
                         != PackageManager.PERMISSION_GRANTED) {
@@ -230,9 +394,13 @@ public class MainActivity extends AppCompatActivity {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
+        String title = idLesson > 0
+                ? ("Проверка посещаемости (пара #" + idLesson + ")!")
+                : "Проверка посещаемости!";
+
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_dialog_alert)
-                .setContentTitle("Проверка посещаемости!")
+                .setContentTitle(title)
                 .setContentText("Вас выбрали для проверки. Отсканируйте QR-код за " + secondsLeft + " сек!")
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
