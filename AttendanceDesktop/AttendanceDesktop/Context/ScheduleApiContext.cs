@@ -4,8 +4,9 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
-using AttendanceDesktop.Pages;
+using System.Xml.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -79,23 +80,6 @@ namespace AttendanceDesktop.Context
         public StudyGroupDto Group { get; set; }
     }
 
-    public class StudyScheduleTeacherDto
-    {
-        public int Id { get; set; }
-        public int TeacherSubjectsId { get; set; }
-        public int ScheduleId { get; set; }
-        public StudyTeacherSubjectDto TeacherSubjects { get; set; }
-    }
-
-    public class StudyScheduleDto
-    {
-        public int Id { get; set; }
-        public int NumberPair { get; set; }
-        public int DayOfWeek { get; set; }
-        public DateTime? Date { get; set; }
-        public List<StudyScheduleTeacherDto> ScheduleTeachers { get; set; }
-    }
-
     public class ScheduleLessonItem
     {
         public int ScheduleId { get; set; }
@@ -129,11 +113,13 @@ namespace AttendanceDesktop.Context
             _httpClient = new HttpClient
             {
                 BaseAddress = new Uri(BaseUrl),
-                Timeout = TimeSpan.FromSeconds(10)
+                Timeout = TimeSpan.FromSeconds(12)
             };
             _httpClient.DefaultRequestHeaders.Add("X-Tunnel-Skip-AntiPhishing-Page", "true");
 
             _hiringClient = new HttpClient
+
+
             {
                 BaseAddress = new Uri(HiringBaseUrl),
                 Timeout = TimeSpan.FromSeconds(8)
@@ -225,8 +211,6 @@ namespace AttendanceDesktop.Context
                     case 'E': sb.Append('Е'); break;
                     case 'e': sb.Append('е'); break;
                     case 'H': sb.Append('Н'); break;
-
-
                     case 'K': sb.Append('К'); break;
                     case 'k': sb.Append('к'); break;
                     case 'M': sb.Append('М'); break;
@@ -237,6 +221,8 @@ namespace AttendanceDesktop.Context
                     case 'T': sb.Append('Т'); break;
                     case 'X': sb.Append('Х'); break;
                     case 'x': sb.Append('х'); break;
+
+
                     default: sb.Append(ch); break;
                 }
             }
@@ -275,6 +261,68 @@ namespace AttendanceDesktop.Context
             }
         }
 
+        private async Task<List<JObject>> GetJObjectsSafeAsync(HttpClient client, string sourceName, string endpoint)
+        {
+            try
+            {
+                HttpResponseMessage response = await client.GetAsync(endpoint);
+                if (!response.IsSuccessStatusCode)
+                {
+                    ActionLogger.Add(sourceName, endpoint + " -> HTTP " + (int)response.StatusCode);
+                    return new List<JObject>();
+                }
+
+                string json = await response.Content.ReadAsStringAsync();
+                if (string.IsNullOrWhiteSpace(json))
+                    return new List<JObject>();
+
+                JToken root = JToken.Parse(json);
+                JArray arr = root as JArray;
+
+                if (arr == null && root is JObject)
+                {
+                    JObject obj = (JObject)root;
+                    arr = GetJArray(obj, "$values", "items", "data", "result");
+                }
+
+                List<JObject> result = new List<JObject>();
+                if (arr != null)
+                {
+                    foreach (JToken token in arr)
+                    {
+                        if (token is JObject)
+                            result.Add((JObject)token);
+                    }
+                }
+                return result;
+            }
+            catch (Exception ex)
+            {
+                ActionLogger.Add(sourceName, "Ошибка " + endpoint + ": " + ex.Message);
+                return new List<JObject>();
+            }
+        }
+
+        private async Task<JObject> GetJObjectSafeAsync(HttpClient client, string endpoint)
+        {
+            try
+            {
+                HttpResponseMessage response = await client.GetAsync(endpoint);
+                if (!response.IsSuccessStatusCode)
+                    return null;
+
+                string json = await response.Content.ReadAsStringAsync();
+                if (string.IsNullOrWhiteSpace(json))
+                    return null;
+
+                return JObject.Parse(json);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         public async Task<List<StudyTeacherDto>> GetTeachersAsync()
         {
             return await GetListSafeAsync<StudyTeacherDto>(_httpClient, "Расписание", "api/Teacher");
@@ -287,6 +335,7 @@ namespace AttendanceDesktop.Context
 
             if (string.IsNullOrWhiteSpace(cleanLogin))
                 return null;
+
 
             List<string> loginVariants = new List<string> { cleanLogin };
             string latinVariant = ToLatinLookalikes(cleanLogin);
@@ -314,18 +363,16 @@ namespace AttendanceDesktop.Context
                         matchedStudy.EmployeeId = hiringTeacher.EmployeeId;
                     if (string.IsNullOrWhiteSpace(matchedStudy.Login))
                         matchedStudy.Login = hiringTeacher.Login;
-
-
                     if (string.IsNullOrWhiteSpace(matchedStudy.Email))
                         matchedStudy.Email = hiringTeacher.Email;
                     if (string.IsNullOrWhiteSpace(matchedStudy.PersonnelNumber))
                         matchedStudy.PersonnelNumber = hiringTeacher.PersonnelNumber;
 
-                    ActionLogger.Add("Вход", "Сотрудник найма сопоставлен со StudyBD TeacherId=" + matchedStudy.Id);
+                    ActionLogger.Add("Вход", "Сотрудник найма сопоставлен со StudyBD TeacherId=" + matchedStudy.Id + " (" + matchedStudy.GetFullName() + ")");
                     return matchedStudy;
                 }
 
-                ActionLogger.Add("Вход", "Авторизован через найм (EmployeeId=" + (hiringTeacher.EmployeeId ?? 0) + "), в StudyBD пока не синхронизирован");
+                ActionLogger.Add("Вход", "Авторизован через найм (EmployeeId=" + (hiringTeacher.EmployeeId ?? 0) + ", " + hiringTeacher.GetFullName() + "), но НЕ найден в StudyBD /api/Teacher");
                 return hiringTeacher;
             }
 
@@ -340,7 +387,6 @@ namespace AttendanceDesktop.Context
                 return null;
             }
 
-            // 3. Запасной вход для старых преподавателей из StudyBD (без записи в найме, например по фамилии "Ощепков")
             StudyTeacherDto fallbackTeacher = studyTeachers
                 .OrderByDescending(t => t.EmployeeId.HasValue && t.EmployeeId.Value > 0)
                 .ThenBy(t => t.Id)
@@ -405,8 +451,8 @@ namespace AttendanceDesktop.Context
             try
             {
                 JObject root = JObject.Parse(rawJson);
-                JObject empObj = (root["employee"] as JObject) ?? (root["data"] as JObject) ?? root;
-                JObject userObj = (empObj["user"] as JObject) ?? (root["user"] as JObject) ?? empObj;
+                JObject empObj = GetJObject(root, "employee", "data") ?? root;
+                JObject userObj = GetJObject(empObj, "user") ?? GetJObject(root, "user") ?? empObj;
 
                 long employeeId = ReadLong(empObj, "employeeId", "id");
                 if (employeeId == 0)
@@ -415,9 +461,7 @@ namespace AttendanceDesktop.Context
                 string firstName = ReadString(userObj, "firstName", "name");
                 string lastName = ReadString(userObj, "lastName", "surname");
                 string middleName = ReadString(userObj, "middleName", "patronymic");
-                string fullName = ReadString(empObj, "fullName", "fio");
-                if (string.IsNullOrWhiteSpace(fullName))
-                    fullName = ReadString(root, "fullName", "fio");
+                string fullName = ReadString(empObj, "fullName", "fio") ?? ReadString(root, "fullName", "fio");
 
                 if (string.IsNullOrWhiteSpace(lastName) && !string.IsNullOrWhiteSpace(fullName))
                 {
@@ -460,8 +504,7 @@ namespace AttendanceDesktop.Context
 
             if (!string.IsNullOrWhiteSpace(hiringTeacher.LastName))
             {
-                List<StudyTeacherDto> ordered = studyTeachers
-                    .OrderByDescending(t => t.EmployeeId.HasValue && t.EmployeeId.Value > 0)
+                List<StudyTeacherDto> ordered = studyTeachers.OrderByDescending(t => t.EmployeeId.HasValue && t.EmployeeId.Value > 0)
                     .ThenBy(t => t.Id)
                     .ToList();
 
@@ -483,90 +526,190 @@ namespace AttendanceDesktop.Context
             return null;
         }
 
-        private static string ReadString(JObject obj, params string[] keys)
-        {
-            if (obj == null)
-                return null;
-
-            foreach (string key in keys)
-            {
-                JProperty prop = obj.Properties().FirstOrDefault(p => string.Equals(p.Name, key, StringComparison.OrdinalIgnoreCase));
-                if (prop != null && prop.Value != null && prop.Value.Type != JTokenType.Null)
-                {
-                    string val = prop.Value.ToString().Trim();
-                    if (!string.IsNullOrEmpty(val))
-                        return val;
-                }
-            }
-            return null;
-        }
-
-        private static long ReadLong(JObject obj, params string[] keys)
-        {
-            string str = ReadString(obj, keys);
-            long parsed;
-            return long.TryParse(str, out parsed) ? parsed : 0;
-        }
-
-        private static string TrimShort(string text)
-        {
-            if (string.IsNullOrWhiteSpace(text))
-                return "";
-
-            string clean = text.Replace("\r", " ").Replace("\n", " ").Trim();
-            return clean.Length > 120 ? clean.Substring(0, 120) + "..." : clean;
-        }
-
         public async Task<List<ScheduleLessonItem>> GetScheduleLessonsAsync()
         {
-            Task < List < StudyScheduleDto>> schedulesTask = GetListSafeAsync<StudyScheduleDto>(_httpClient, "Расписание", "api/Schedule");
-            Task < List < StudyTeacherSubjectDto>> linksTask = GetListSafeAsync<StudyTeacherSubjectDto>(_httpClient, "Расписание", "api/TeacherSubjects");
-            Task < List < StudyDisciplineDto>> disciplinesTask = GetListSafeAsync<StudyDisciplineDto>(_httpClient, "Расписание", "api/Disciplines");
-            Task < List < StudyTeacherDto>> teachersTask = GetListSafeAsync<StudyTeacherDto>(_httpClient, "Расписание", "api/Teacher");
-            Task < List < StudyGroupDto>> groupsTask = GetListSafeAsync<StudyGroupDto>(_httpClient, "Расписание", "api/Group");
+            Task < List < JObject>> schedulesTask = GetJObjectsSafeAsync(_httpClient, "Расписание", "api/Schedule");
+            Task < List < JObject>> linksTask = GetJObjectsSafeAsync(_httpClient, "Расписание", "api/TeacherSubjects");
+            Task < List < JObject>> disciplinesTask = GetJObjectsSafeAsync(_httpClient, "Расписание", "api/Disciplines");
+            Task < List < JObject>> teachersTask = GetJObjectsSafeAsync(_httpClient, "Расписание", "api/Teacher");
+            Task < List < JObject>> groupsTask = GetJObjectsSafeAsync(_httpClient, "Расписание", "api/Group");
 
             await Task.WhenAll(schedulesTask, linksTask, disciplinesTask, teachersTask, groupsTask);
 
-            List<StudyScheduleDto> schedules = schedulesTask.Result;
-            List<StudyTeacherSubjectDto> links = linksTask.Result;
+            List<JObject> rawSchedules = schedulesTask.Result;
+            List<JObject> rawLinks = linksTask.Result;
+            List<JObject> rawDisciplines = disciplinesTask.Result;
+            List<JObject> rawTeachers = teachersTask.Result;
+            List<JObject> rawGroups = groupsTask.Result;
 
+            Dictionary<int, StudyDisciplineDto> disciplinesById = ParseDisciplinesMap(rawDisciplines);
+            Dictionary<int, StudyTeacherDto> teachersById = ParseTeachersMap(rawTeachers);
+            Dictionary<int, StudyGroupDto> groupsById = ParseGroupsMap(rawGroups);
+            List<StudyTeacherSubjectDto> links = ParseTeacherSubjectsList(rawLinks, disciplinesById, teachersById, groupsById);
             Dictionary<int, StudyTeacherSubjectDto> linksById = BuildMap(links, x => x.Id);
-            Dictionary<int, StudyDisciplineDto> disciplinesById = BuildMap(disciplinesTask.Result, x => x.Id);
-            Dictionary<int, StudyTeacherDto> teachersById = BuildMap(teachersTask.Result, x => x.Id);
-            Dictionary<int, StudyGroupDto> groupsById = BuildMap(groupsTask.Result, x => x.Id);
 
             ActionLogger.Add("Расписание",
-                "Получено из StudyBD: Schedule=" + schedules.Count +
+                "Получено из StudyBD: Schedule=" + rawSchedules.Count +
                 ", TeacherSubjects=" + links.Count +
                 ", Groups=" + groupsById.Count +
                 ", Disciplines=" + disciplinesById.Count +
                 ", Teachers=" + teachersById.Count);
 
+            if (rawSchedules.Count > 0)
+            {
+                string keys = string.Join(", ", rawSchedules[0].Properties().Select(p => p.Name));
+                ActionLogger.Add("Расписание", "Поля Schedule[0]: " + keys);
+            }
+            if (rawLinks.Count > 0)
+            {
+                string keys = string.Join(", ", rawLinks[0].Properties().Select(p => p.Name));
+                ActionLogger.Add("Расписание", "Поля TeacherSubjects[0]: " + keys);
+            }
+
+            Dictionary<int, JObject> scheduleInfos = new Dictionary<int, JObject>();
+            List<int> idsNeedingInfo = new List<int>();
+            foreach (JObject sch in rawSchedules)
+            {
+                int schId = ReadInt(sch, "id", "scheduleId");
+                if (schId <= 0)
+                    continue;
+
+                bool hasNested =
+                    HasNonEmptyArray(sch, "scheduleTeachers", "teachers") ||
+                    GetJObject(sch, "teacherSubjects", "teacherSubject") != null ||
+                    ReadInt(sch, "teacherSubjectsId", "teacherSubjectId", "teacherId", "disciplinesId", "disciplineId") > 0;
+
+                if (!hasNested)
+                    idsNeedingInfo.Add(schId);
+            }
+
+            if (idsNeedingInfo.Count > 0)
+            {
+                ActionLogger.Add("Расписание", "Догружаем детали через /api/Schedule/{id}/info для " + idsNeedingInfo.Count + " пар...");
+                using (SemaphoreSlim sem = new SemaphoreSlim(6, 6))
+                {
+                    List < Task < KeyValuePair < int, JObject>>> infoTasks = new List<Task<KeyValuePair<int, JObject>>>();
+                    foreach (int id in idsNeedingInfo)
+                    {
+                        int capturedId = id;
+                        infoTasks.Add(FetchScheduleInfoThrottledAsync(sem, capturedId));
+                    }
+
+                    KeyValuePair<int, JObject>[] loaded = await Task.WhenAll(infoTasks);
+                    foreach (KeyValuePair<int, JObject> kv in loaded)
+                    {
+                        if (kv.Value != null)
+                            scheduleInfos[kv.Key] = kv.Value;
+                    }
+                }
+
+                if (scheduleInfos.Count > 0)
+                {
+                    JObject sampleInfo = scheduleInfos.Values.First();
+                    string infoKeys = string.Join(", ", sampleInfo.Properties().Select(p => p.Name));
+                    ActionLogger.Add("Расписание", "Поля Schedule/{id}/info: " + infoKeys);
+                }
+            }
+
             List<ScheduleLessonItem> result = new List<ScheduleLessonItem>();
             HashSet<int> usedTeacherSubjectIds = new HashSet<int>();
 
-            foreach (StudyScheduleDto sch in schedules)
+            foreach (JObject rawSch in rawSchedules)
             {
-                if (sch.ScheduleTeachers == null || sch.ScheduleTeachers.Count == 0)
-                    continue;
+                int scheduleId = ReadInt(rawSch, "id", "scheduleId");
+                JObject infoObj = null;
+                if (scheduleId > 0)
+                    scheduleInfos.TryGetValue(scheduleId, out infoObj);
 
-                foreach (StudyScheduleTeacherDto st in sch.ScheduleTeachers)
+                JObject sch = infoObj ?? rawSch;
+                int numberPair = ReadInt(sch, "numberPair", "pairNumber", "lessonNumber", "pair");
+                if (numberPair == 0)
+                    numberPair = ReadInt(rawSch, "numberPair", "pairNumber", "lessonNumber", "pair");
+
+                int dayOfWeek = ReadInt(sch, "dayOfWeek", "day", "weekDay");
+                if (dayOfWeek == 0)
+                    dayOfWeek = ReadInt(rawSch, "dayOfWeek", "day", "weekDay");
+
+                DateTime? date = ReadDateTime(sch, "date", "lessonDate") ?? ReadDateTime(rawSch, "date", "lessonDate");
+                string schGroupName = ResolveGroupName(sch, groupsById) ?? ResolveGroupName(rawSch, groupsById);
+                StudyDisciplineDto schDisc = ResolveDiscipline(sch, disciplinesById) ?? ResolveDiscipline(rawSch, disciplinesById);
+
+                JArray schTeachers = GetJArray(sch, "scheduleTeachers", "teachers");
+                bool addedFromSchedule = false;
+
+                if (schTeachers != null && schTeachers.Count > 0)
                 {
-                    StudyTeacherSubjectDto link = st.TeacherSubjects;
-                    if (link == null)
-                        linksById.TryGetValue(st.TeacherSubjectsId, out link);
+                    foreach (JToken token in schTeachers)
+                    {
+                        JObject stObj = token as JObject;
+                        if (stObj == null)
+                            continue;
 
-                    if (link == null)
-                        continue;
+                        int tsId = ReadInt(stObj, "teacherSubjectsId", "teacherSubjectId", "idTeacherSubject");
+                        StudyTeacherSubjectDto link = null;
 
-                    usedTeacherSubjectIds.Add(link.Id);
-                    ScheduleLessonItem item = BuildLessonItem(link, sch.Id, sch.NumberPair, disciplinesById, teachersById, groupsById);
-                    item.DayOfWeek = sch.DayOfWeek;
-                    item.Date = sch.Date;
-                    item.IsFromSchedule = true;
+                        JObject nestedTs = GetJObject(stObj, "teacherSubjects", "teacherSubject");
+                        if (nestedTs != null)
+                            link = ParseTeacherSubject(nestedTs, disciplinesById, teachersById, groupsById);
 
-                    if (!string.IsNullOrWhiteSpace(item.GroupName))
+                        if (link == null && tsId > 0)
+                            linksById.TryGetValue(tsId, out link);
+
+                        ScheduleLessonItem item = BuildItemFromAny(
+                            scheduleId,
+                            numberPair,
+                            dayOfWeek,
+                            date,
+                            link,
+                            stObj,
+                            schGroupName,
+                            schDisc,
+                            disciplinesById,
+                            teachersById,
+                            groupsById);
+
+                        if (item != null)
+                        {
+                            if (link != null && link.Id > 0)
+                                usedTeacherSubjectIds.Add(link.Id);
+                            result.Add(item);
+                            addedFromSchedule = true;
+                        }
+                    }
+                }
+
+                if (!addedFromSchedule)
+                {
+                    int tsId = ReadInt(sch, "teacherSubjectsId", "teacherSubjectId", "idTeacherSubject");
+                    if (tsId == 0)
+                        tsId = ReadInt(rawSch, "teacherSubjectsId", "teacherSubjectId", "idTeacherSubject");
+
+                    StudyTeacherSubjectDto link = null;
+                    JObject nestedTs = GetJObject(sch, "teacherSubjects", "teacherSubject") ?? GetJObject(rawSch, "teacherSubjects", "teacherSubject");
+                    if (nestedTs != null)
+                        link = ParseTeacherSubject(nestedTs, disciplinesById, teachersById, groupsById);
+                    if (link == null && tsId > 0)
+                        linksById.TryGetValue(tsId, out link);
+
+                    ScheduleLessonItem item = BuildItemFromAny(
+                        scheduleId,
+                        numberPair,
+                        dayOfWeek,
+                        date,
+                        link,
+                        sch,
+                        schGroupName,
+                        schDisc,
+                        disciplinesById,
+                        teachersById,
+                        groupsById);
+
+                    if (item != null)
+                    {
+                        if (link != null && link.Id > 0)
+                            usedTeacherSubjectIds.Add(link.Id);
                         result.Add(item);
+                    }
                 }
             }
 
@@ -600,7 +743,316 @@ namespace AttendanceDesktop.Context
                 result.Add(item);
             }
 
+            string teacherIdsLog = string.Join(", ", result.Select(r => r.TeacherId).Distinct().OrderBy(x => x));
+            ActionLogger.Add("Расписание", "Собрано пар: " + result.Count + " (TeacherId в парах: [" + teacherIdsLog + "])");
+
             return result;
+        }
+
+        private async Task<KeyValuePair<int, JObject>> FetchScheduleInfoThrottledAsync(SemaphoreSlim sem, int scheduleId)
+        {
+            await sem.WaitAsync();
+            try
+            {
+                JObject info = await GetJObjectSafeAsync(_httpClient, "api/Schedule/" + scheduleId + "/info");
+                return new KeyValuePair<int, JObject>(scheduleId, info);
+            }
+            finally
+            {
+                sem.Release();
+            }
+        }
+
+        private ScheduleLessonItem BuildItemFromAny(
+            int scheduleId,
+            int numberPair,
+            int dayOfWeek,
+            DateTime? date,
+            StudyTeacherSubjectDto link,
+            JObject sourceObj,
+            string fallbackGroupName,
+            StudyDisciplineDto fallbackDisc,
+            Dictionary<int, StudyDisciplineDto> disciplinesById,
+            Dictionary<int, StudyTeacherDto> teachersById,
+            Dictionary<int, StudyGroupDto> groupsById)
+        {
+            if (link != null)
+            {
+                ScheduleLessonItem fromLink = BuildLessonItem(link, scheduleId, numberPair, disciplinesById, teachersById, groupsById);
+                fromLink.DayOfWeek = dayOfWeek;
+                fromLink.Date = date;
+                fromLink.IsFromSchedule = true;
+
+                if (string.IsNullOrWhiteSpace(fromLink.GroupName) && !string.IsNullOrWhiteSpace(fallbackGroupName))
+                    fromLink.GroupName = fallbackGroupName;
+
+                if ((string.IsNullOrWhiteSpace(fromLink.DisciplineName) || fromLink.DisciplineName == "Без дисциплины") && fallbackDisc != null)
+                {
+                    fromLink.DisciplineName = !string.IsNullOrWhiteSpace(fallbackDisc.Name) ? fallbackDisc.Name.Trim() : fromLink.DisciplineName;
+                    fromLink.DisciplineCode = !string.IsNullOrWhiteSpace(fallbackDisc.Code) ? fallbackDisc.Code.Trim() : fromLink.DisciplineCode;
+                }
+
+                return string.IsNullOrWhiteSpace(fromLink.GroupName) ? null : fromLink;
+            }
+
+            string groupName = ResolveGroupName(sourceObj, groupsById) ?? fallbackGroupName;
+            if (string.IsNullOrWhiteSpace(groupName))
+                return null;
+
+            StudyDisciplineDto disc = ResolveDiscipline(sourceObj, disciplinesById) ?? fallbackDisc;
+            StudyTeacherDto teacher = ResolveTeacher(sourceObj, teachersById);
+            int teacherId = teacher != null ? teacher.Id : ReadInt(sourceObj, "teacherId", "idTeacher", "id");
+
+            string teacherName = teacher != null && !string.IsNullOrWhiteSpace(teacher.GetFullName())
+                ? teacher.GetFullName()
+                : (ReadString(sourceObj, "teacherName", "teacherFio", "fullName") ?? "Преподаватель не указан");
+
+            string discName = disc != null && !string.IsNullOrWhiteSpace(disc.Name)
+                ? disc.Name.Trim()
+                : (ReadString(sourceObj, "disciplineName", "subjectName") ?? "Без дисциплины");
+
+            string discCode = disc != null && !string.IsNullOrWhiteSpace(disc.Code)
+                ? disc.Code.Trim()
+                : (ReadString(sourceObj, "disciplineCode") ?? "");
+
+            return new ScheduleLessonItem
+            {
+                ScheduleId = scheduleId,
+                NumberPair = numberPair,
+                DayOfWeek = dayOfWeek,
+                Date = date,
+                IsFromSchedule = true,
+                TeacherId = teacherId,
+                GroupName = groupName.Trim(),
+                DisciplineName = discName,
+                DisciplineCode = discCode,
+                TeacherName = teacherName
+            };
+        }
+
+        private Dictionary<int, StudyDisciplineDto> ParseDisciplinesMap(List<JObject> items)
+        {
+            Dictionary<int, StudyDisciplineDto> map = new Dictionary<int, StudyDisciplineDto>();
+            foreach (JObject obj in items)
+            {
+                int id = ReadInt(obj, "id", "disciplineId", "disciplinesId");
+                if (id <= 0 || map.ContainsKey(id))
+                        continue;
+
+                map[id] = new StudyDisciplineDto
+                {
+                    Id = id,
+                    Name = ReadString(obj, "name", "title", "disciplineName") ?? "",
+                    Code = ReadString(obj, "code", "shortName", "index") ?? ""
+                };
+            }
+            return map;
+        }
+
+        private Dictionary<int, StudyGroupDto> ParseGroupsMap(List<JObject> items)
+        {
+            Dictionary<int, StudyGroupDto> map = new Dictionary<int, StudyGroupDto>();
+            foreach (JObject obj in items)
+            {
+                int id = ReadInt(obj, "id", "groupId", "groupsId");
+                if (id <= 0 || map.ContainsKey(id))
+                    continue;
+
+                map[id] = new StudyGroupDto
+                {
+                    Id = id,
+                    Name = ReadString(obj, "name", "groupName", "title") ?? ""
+                };
+            }
+            return map;
+        }
+
+        private Dictionary<int, StudyTeacherDto> ParseTeachersMap(List<JObject> items)
+        {
+            Dictionary<int, StudyTeacherDto> map = new Dictionary<int, StudyTeacherDto>();
+            foreach (JObject obj in items)
+            {
+                int id = ReadInt(obj, "id", "teacherId");
+                if (id <= 0 || map.ContainsKey(id))
+                    continue;
+
+                long empId = ReadLong(obj, "employeeId");
+                map[id] = new StudyTeacherDto
+                {
+                    Id = id,
+                    EmployeeId = empId > 0 ? (long?)empId : null,
+                    FirstName = ReadString(obj, "firstName", "name") ?? "",
+                    MiddleName = ReadString(obj, "middleName", "patronymic") ?? "",
+                    LastName = ReadString(obj, "lastName", "surname") ?? "",
+                    RoleId = ReadInt(obj, "roleId")
+                };
+            }
+            return map;
+        }
+
+        private List<StudyTeacherSubjectDto> ParseTeacherSubjectsList(
+            List<JObject> items,
+            Dictionary<int, StudyDisciplineDto> disciplinesById,
+            Dictionary<int, StudyTeacherDto> teachersById,
+            Dictionary<int, StudyGroupDto> groupsById)
+        {
+            List<StudyTeacherSubjectDto> list = new List<StudyTeacherSubjectDto>();
+            foreach (JObject obj in items)
+            {
+                StudyTeacherSubjectDto parsed = ParseTeacherSubject(obj, disciplinesById, teachersById, groupsById);
+                if (parsed != null)
+                    list.Add(parsed);
+            }
+            return list;
+        }
+
+        private StudyTeacherSubjectDto ParseTeacherSubject(
+            JObject obj,
+            Dictionary<int, StudyDisciplineDto> disciplinesById,
+            Dictionary<int, StudyTeacherDto> teachersById,
+            Dictionary<int, StudyGroupDto> groupsById)
+        {
+            if (obj == null)
+                return null;
+
+            StudyDisciplineDto disc = ResolveDiscipline(obj, disciplinesById);
+            StudyTeacherDto teacher = ResolveTeacher(obj, teachersById);
+            StudyGroupDto group = ResolveGroup(obj, groupsById);
+
+            int discId = ReadInt(obj, "disciplinesId", "disciplineId", "idDiscipline", "subjectId");
+            if (discId == 0 && disc != null) discId = disc.Id;
+
+            int teacherId = ReadInt(obj, "teacherId", "teachersId", "idTeacher");
+            if (teacherId == 0 && teacher != null) teacherId = teacher.Id;
+
+            int groupId = ReadInt(obj, "groupId", "groupsId", "idGroup");
+            if (groupId == 0 && group != null) groupId = group.Id;
+
+            return new StudyTeacherSubjectDto
+            {
+                Id = ReadInt(obj, "id", "teacherSubjectsId", "teacherSubjectId"),
+                DisciplinesId = discId,
+                TeacherId = teacherId,
+                GroupId = groupId,
+                Disciplines = disc,
+                Teacher = teacher,
+                Group = group
+            };
+        }
+
+        private StudyGroupDto ResolveGroup(JObject obj, Dictionary<int, StudyGroupDto> groupsById)
+        {
+            if (obj == null)
+                return null;
+
+            JObject nested = GetJObject(obj, "group", "groups");
+            if (nested != null)
+            {
+                int nestedId = ReadInt(nested, "id", "groupId");
+                string nestedName = ReadString(nested, "name", "groupName", "title");
+                if (!string.IsNullOrWhiteSpace(nestedName))
+                    return new StudyGroupDto { Id = nestedId, Name = nestedName };
+                if (nestedId > 0 && groupsById.ContainsKey(nestedId))
+                    return groupsById[nestedId];
+            }
+
+            int groupId = ReadInt(obj, "groupId", "groupsId", "idGroup");
+            if (groupId > 0 && groupsById.ContainsKey(groupId))
+                return groupsById[groupId];
+
+            string directName = ReadString(obj, "groupName");
+            if (!string.IsNullOrWhiteSpace(directName))
+                return new StudyGroupDto { Id = groupId, Name = directName };
+
+            return null;
+        }
+
+        private string ResolveGroupName(JObject obj, Dictionary<int, StudyGroupDto> groupsById)
+        {
+            StudyGroupDto group = ResolveGroup(obj, groupsById);
+            return group != null && !string.IsNullOrWhiteSpace(group.Name) ? group.Name.Trim() : null;
+        }
+
+        private StudyDisciplineDto ResolveDiscipline(JObject obj, Dictionary<int, StudyDisciplineDto> disciplinesById)
+        {
+            if (obj == null)
+                return null;
+
+            JObject nested = GetJObject(obj, "disciplines", "discipline", "subject");
+            if (nested != null)
+            {
+                int nestedId = ReadInt(nested, "id", "disciplineId", "disciplinesId");
+                string nestedName = ReadString(nested, "name", "title", "disciplineName");
+                string nestedCode = ReadString(nested, "code", "shortName");
+                if (!string.IsNullOrWhiteSpace(nestedName))
+                    return new StudyDisciplineDto { Id = nestedId, Name = nestedName, Code = nestedCode ?? "" };
+                if (nestedId > 0 && disciplinesById.ContainsKey(nestedId))
+                    return disciplinesById[nestedId];
+            }
+
+            int discId = ReadInt(obj, "disciplinesId", "disciplineId", "idDiscipline", "subjectId");
+            if (discId > 0 && disciplinesById.ContainsKey(discId))
+                return disciplinesById[discId];
+
+            string directName = ReadString(obj, "disciplineName", "subjectName");
+            if (!string.IsNullOrWhiteSpace(directName))
+            {
+                return new StudyDisciplineDto
+                {
+                    Id = discId,
+                    Name = directName,
+                    Code = ReadString(obj, "disciplineCode") ?? ""
+                };
+            }
+
+            return null;
+        }
+
+        private StudyTeacherDto ResolveTeacher(JObject obj, Dictionary<int, StudyTeacherDto> teachersById)
+        {
+            if (obj == null)
+                return null;
+
+            JObject nested = GetJObject(obj, "teacher", "teachers");
+            if (nested != null)
+            {
+                int nestedId = ReadInt(nested, "id", "teacherId");
+                string last = ReadString(nested, "lastName", "surname");
+                if (!string.IsNullOrWhiteSpace(last))
+                {
+                    return new StudyTeacherDto
+                    {
+                        Id = nestedId,
+                        FirstName = ReadString(nested, "firstName", "name") ?? "",
+                        MiddleName = ReadString(nested, "middleName", "patronymic") ?? "",
+                        LastName = last
+                    };
+                }
+                if (nestedId > 0 && teachersById.ContainsKey(nestedId))
+                    return teachersById[nestedId]
+
+
+;
+            }
+
+            int teacherId = ReadInt(obj, "teacherId", "teachersId", "idTeacher");
+            if (teacherId > 0 && teachersById.ContainsKey(teacherId))
+                return teachersById[teacherId];
+
+            string selfLast = ReadString(obj, "lastName");
+            int selfId = ReadInt(obj, "id");
+            if (!string.IsNullOrWhiteSpace(selfLast))
+            {
+                return new StudyTeacherDto
+                {
+                    Id = selfId,
+                    FirstName = ReadString(obj, "firstName") ?? "",
+                    MiddleName = ReadString(obj, "middleName") ?? "",
+                    LastName = selfLast
+                };
+            }
+
+            return null;
         }
 
         private ScheduleLessonItem BuildLessonItem(
@@ -627,7 +1079,7 @@ namespace AttendanceDesktop.Context
             {
                 ScheduleId = scheduleId,
                 NumberPair = numberPair,
-                TeacherId = teacher != null ? teacher.Id : link.TeacherId,
+                TeacherId = teacher != null && teacher.Id > 0 ? teacher.Id : link.TeacherId,
                 GroupName = group != null && group.Name != null ? group.Name.Trim() : "",
                 DisciplineName = disc != null && !string.IsNullOrWhiteSpace(disc.Name) ? disc.Name.Trim() : "Без дисциплины",
                 DisciplineCode = disc != null && disc.Code != null ? disc.Code.Trim() : "",
@@ -641,10 +1093,96 @@ namespace AttendanceDesktop.Context
             foreach (T item in items)
             {
                 int key = keySelector(item);
-                if (!map.ContainsKey(key))
+                if (key > 0 && !map.ContainsKey(key))
                     map[key] = item;
             }
             return map;
+        }
+
+        private static JObject GetJObject(JObject obj, params string[] keys)
+        {
+            if (obj == null)
+                return null;
+
+            foreach (string key in keys)
+            {
+                JProperty prop = obj.Properties().FirstOrDefault(p => string.Equals(p.Name, key, StringComparison.OrdinalIgnoreCase));
+                if (prop != null && prop.Value is JObject)
+                    return (JObject)prop.Value;
+            }
+            return null;
+        }
+
+        private static JArray GetJArray(JObject obj, params string[] keys)
+        {
+            if (obj == null)
+                return null;
+
+            foreach (string key in keys)
+            {
+                JProperty prop = obj.Properties().FirstOrDefault(p => string.Equals(p.Name, key, StringComparison.OrdinalIgnoreCase));
+                if (prop != null && prop.Value is JArray)
+                    return (JArray)prop.Value;
+            }
+            return null;
+        }
+
+        private static bool HasNonEmptyArray(JObject obj, params string[] keys)
+        {
+            JArray arr = GetJArray(obj, keys);
+            return arr != null && arr.Count > 0;
+        }
+
+        private static string ReadString(JObject obj, params string[] keys)
+        {
+
+
+            if (obj == null)
+                return null;
+
+            foreach (string key in keys)
+            {
+                JProperty prop = obj.Properties().FirstOrDefault(p => string.Equals(p.Name, key, StringComparison.OrdinalIgnoreCase));
+                if (prop != null && prop.Value != null && prop.Value.Type != JTokenType.Null && prop.Value.Type != JTokenType.Object && prop.Value.Type != JTokenType.Array)
+                {
+                    string val = prop.Value.ToString().Trim();
+                    if (!string.IsNullOrEmpty(val))
+                        return val;
+                }
+            }
+            return null;
+        }
+
+        private static int ReadInt(JObject obj, params string[] keys)
+        {
+            string str = ReadString(obj, keys);
+            int parsed;
+            return int.TryParse(str, out parsed) ? parsed : 0;
+        }
+
+        private static long ReadLong(JObject obj, params string[] keys)
+        {
+            string str = ReadString(obj, keys);
+            long parsed;
+            return long.TryParse(str, out parsed) ? parsed : 0;
+        }
+
+        private static DateTime? ReadDateTime(JObject obj, params string[] keys)
+        {
+            string str = ReadString(obj, keys);
+            DateTime parsed;
+            if (!string.IsNullOrWhiteSpace(str) && DateTime.TryParse(str, out parsed))
+                return parsed;
+            return null;
+        }
+
+        private static string TrimShort(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                return "";
+
+            string clean = text.Replace("\r", " ").Replace("\n", " ").Trim();
+            return clean.Length > 120 ? clean.Substring(0, 120) + "..." : clean;
         }
     }
 }
