@@ -179,8 +179,9 @@ namespace AttendanceDesktop.Pages
                 List<AttendanceRecordDto> list = await _api.GetLessonAttendanceAsync(lessonId);
                 return new KeyValuePair<int, List<AttendanceRecordDto>>(lessonId, list ?? new List<AttendanceRecordDto>());
             }
-            catch
+            catch (Exception ex)
             {
+                ActionLogger.Add("Ошибка", $"Ведомость: пара #{lessonId} — {ex.Message}");
                 return new KeyValuePair<int, List<AttendanceRecordDto>>(lessonId, new List<AttendanceRecordDto>());
             }
         }
@@ -244,7 +245,6 @@ namespace AttendanceDesktop.Pages
             _currentSlots = slots;
             _currentDaySpans = daySpans;
 
-            // Колонка 0 — №, Колонка 1 — Студент, Колонки 2.. — пары по дням недели
             AttendanceTableGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
             AttendanceTableGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) });
             for (int i = 0; i < slots.Count; i++)
@@ -252,7 +252,6 @@ namespace AttendanceDesktop.Pages
                 AttendanceTableGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
             }
 
-            // Строка 0: Дни недели, Строка 1: № пары, Строки 2..N+1: Студенты, Строка N+2: Дисциплины
             AttendanceTableGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(36) });
             AttendanceTableGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(30) });
             for (int r = 0; r < _groupStudents.Count; r++)
@@ -261,7 +260,6 @@ namespace AttendanceDesktop.Pages
             }
             AttendanceTableGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            // Заголовки левых колонок
             Border numHeader = CreateCellBorder("#F3F4F6", new TextBlock
             {
                 Text = "№",
@@ -304,7 +302,6 @@ namespace AttendanceDesktop.Pages
             Grid.SetColumn(pairNumberLabel, 1);
             AttendanceTableGrid.Children.Add(pairNumberLabel);
 
-            // Строка 0: Дни недели Пн..Пт
             int colCursor = 2;
             for (int dayIndex = 0; dayIndex < 5; dayIndex++)
             {
@@ -328,7 +325,6 @@ namespace AttendanceDesktop.Pages
                 colCursor += daySpans[dayIndex];
             }
 
-            // Строка 1: Нумерация пар под каждым днём
             for (int i = 0; i < slots.Count; i++)
             {
                 DayColumnSlot slot = slots[i];
@@ -356,7 +352,6 @@ namespace AttendanceDesktop.Pages
                 AttendanceTableGrid.Children.Add(pairHeader);
             }
 
-            // Строки студентов
             for (int sIndex = 0; sIndex < _groupStudents.Count; sIndex++)
             {
                 StudentItemDto student = _groupStudents[sIndex];
@@ -411,7 +406,7 @@ namespace AttendanceDesktop.Pages
                                              (slot.DisplayPairNumber > 0 ? (", пара №" + slot.DisplayPairNumber) : "");
                     statusCell.MouseLeftButtonUp += (sender, args) =>
                     {
-                        OpenStatusMenu(statusCell, statusText, capturedKey, capturedStudentName, capturedDayInfo);
+                        OpenStatusMenu(statusCell, statusText, slot, student.Id, capturedKey, capturedStudentName, capturedDayInfo);
                     };
 
                     Grid.SetRow(statusCell, row);
@@ -420,7 +415,6 @@ namespace AttendanceDesktop.Pages
                 }
             }
 
-            // Нижняя строка: Дисциплина под каждой колонкой
             int footerRow = _groupStudents.Count + 2;
 
             Border discEmptyNum = CreateCellBorder("#F3F4F6", new TextBlock { Text = "" });
@@ -585,14 +579,12 @@ namespace AttendanceDesktop.Pages
             for (int i = 0; i < _currentSlots.Count; i++)
                 sb.AppendLine("      <Column ss:Width=\"86\"/>");
 
-            // Заголовок ведомости
             string title = "Ведомость посещаемости — группа " + _groupName + " (" +
                            _currentWeekMonday.ToString("dd.MM.yyyy") + " — " + friday.ToString("dd.MM.yyyy") + ")";
             sb.AppendLine("      <Row ss:Height=\"26\">");
             sb.AppendLine("        <Cell ss:StyleID=\"Title\" ss:MergeAcross=\"" + (totalCols - 1) + "\"><Data ss:Type=\"String\">" + XmlEsc(title) + "</Data></Cell>");
             sb.AppendLine("      </Row>");
 
-            // Строка дней недели
             sb.AppendLine("      <Row ss:Height=\"24\">");
             sb.AppendLine("        <Cell ss:StyleID=\"Header\"><Data ss:Type=\"String\">№</Data></Cell>");
             sb.AppendLine("        <Cell ss:StyleID=\"Header\"><Data ss:Type=\"String\">Студент</Data></Cell>");
@@ -607,7 +599,6 @@ namespace AttendanceDesktop.Pages
             }
             sb.AppendLine("      </Row>");
 
-            // Строка нумерации пар
             sb.AppendLine("      <Row ss:Height=\"22\">");
             sb.AppendLine("        <Cell ss:StyleID=\"SubHeader\"><Data ss:Type=\"String\"></Data></Cell>");
             sb.AppendLine("        <Cell ss:StyleID=\"SubHeader\"><Data ss:Type=\"String\">№ пары</Data></Cell>");
@@ -618,7 +609,6 @@ namespace AttendanceDesktop.Pages
             }
             sb.AppendLine("      </Row>");
 
-            // Студенты
             for (int sIndex = 0; sIndex < _groupStudents.Count; sIndex++)
             {
                 StudentItemDto student = _groupStudents[sIndex];
@@ -647,7 +637,6 @@ namespace AttendanceDesktop.Pages
                 sb.AppendLine("      </Row>");
             }
 
-            // Нижняя строка: Дисциплины
             sb.AppendLine("      <Row ss:Height=\"26\">");
             sb.AppendLine("        <Cell ss:StyleID=\"Header\"><Data ss:Type=\"String\"></Data></Cell>");
             sb.AppendLine("        <Cell ss:StyleID=\"Header\"><Data ss:Type=\"String\">Дисциплина</Data></Cell>");
@@ -657,7 +646,6 @@ namespace AttendanceDesktop.Pages
             }
             sb.AppendLine("      </Row>");
 
-            // Легенда
             sb.AppendLine("      <Row/>");
             sb.AppendLine("      <Row>");
             sb.AppendLine("        <Cell ss:StyleID=\"CellWhite\"><Data ss:Type=\"String\"></Data></Cell>");
@@ -789,28 +777,62 @@ namespace AttendanceDesktop.Pages
             return result;
         }
 
-        private void OpenStatusMenu(Border cell, TextBlock textBlock, string manualKey, string studentName, string dayInfo)
+        private void OpenStatusMenu(Border cell, TextBlock textBlock, DayColumnSlot slot, int studentId, string manualKey, string studentName, string dayInfo)
         {
             ContextMenu menu = new ContextMenu();
 
-            menu.Items.Add(CreateMenuItem("Был (пусто)", "", cell, textBlock, manualKey, studentName, dayInfo));
+            menu.Items.Add(CreateMenuItem("Был (пусто)", "", cell, textBlock, slot, studentId, manualKey, studentName, dayInfo));
             menu.Items.Add(new Separator());
-            menu.Items.Add(CreateMenuItem("2 — Без объяснительной (красный)", "absent_no_excuse", cell, textBlock, manualKey, studentName, dayInfo));
-            menu.Items.Add(CreateMenuItem("2 — Неуважительная причина (жёлтый)", "absent_unexcused", cell, textBlock, manualKey, studentName, dayInfo));
-            menu.Items.Add(CreateMenuItem("2 — Уважительная причина (зелёный)", "absent_excused", cell, textBlock, manualKey, studentName, dayInfo));
+            menu.Items.Add(CreateMenuItem("2 — Без объяснительной (красный)", "absent_no_excuse", cell, textBlock, slot, studentId, manualKey, studentName, dayInfo));
+            menu.Items.Add(CreateMenuItem("2 — Неуважительная причина (жёлтый)", "absent_unexcused", cell, textBlock, slot, studentId, manualKey, studentName, dayInfo));
+            menu.Items.Add(CreateMenuItem("2 — Уважительная причина (зелёный)", "absent_excused", cell, textBlock, slot, studentId, manualKey, studentName, dayInfo));
 
             menu.PlacementTarget = cell;
             menu.IsOpen = true;
         }
 
-        private MenuItem CreateMenuItem(string header, string statusCode, Border cell, TextBlock textBlock, string manualKey, string studentName, string dayInfo)
+        private MenuItem CreateMenuItem(string header, string statusCode, Border cell, TextBlock textBlock, DayColumnSlot slot, int studentId, string manualKey, string studentName, string dayInfo)
         {
             MenuItem item = new MenuItem { Header = header };
-            item.Click += (s, e) =>
+            item.Click += async (s, e) =>
             {
                 _manualStatuses[manualKey] = statusCode;
                 ApplyStatusStyle(cell, textBlock, statusCode);
-                ActionLogger.Add("Ведомость", studentName + " (" + dayInfo + "): " + header);
+
+                if (slot.Lesson == null || slot.Lesson.ScheduleId <= 0)
+                {
+                    ActionLogger.Add("Ведомость", "Локально изменено (нет ID пары): " + studentName + " -> " + header);
+                    return;
+                }
+
+                try
+                {
+                    int lessonId = slot.Lesson.ScheduleId;
+
+                    if (string.IsNullOrEmpty(statusCode))
+                    {
+                        await _api.RecoverStudentAsync(lessonId, studentId);
+                    }
+                    else if (statusCode == "absent_no_excuse")
+                    {
+                        await _api.UpdateExcuseStatusAsync(lessonId, studentId, null);
+                    }
+                    else if (statusCode == "absent_unexcused")
+                    {
+                        await _api.UpdateExcuseStatusAsync(lessonId, studentId, 0);
+                    }
+                    else if (statusCode == "absent_excused")
+                    {
+                        await _api.UpdateExcuseStatusAsync(lessonId, studentId, 1);
+                    }
+
+                    ActionLogger.Add("Ведомость", studentName + " (" + dayInfo + "): " + header + " [сохранено]");
+                }
+                catch (Exception ex)
+                {
+                    ActionLogger.Add("Ошибка", "Не удалось сохранить статус (" + studentName + "): " + ex.Message);
+                    MessageBox.Show("Не удалось сохранить статус в БД: " + ex.Message, "Ошибка", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
             };
             return item;
         }

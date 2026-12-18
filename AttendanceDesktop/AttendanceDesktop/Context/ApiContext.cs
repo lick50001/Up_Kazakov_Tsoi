@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
@@ -12,37 +13,43 @@ namespace AttendanceDesktop.Context
 {
     public class ApiContext
     {
+        private const string BaseUrl = "https://9qgkrmv3-7230.euw.devtunnels.ms/";
+
         private readonly HttpClient _httpClient;
+
+        static ApiContext()
+        {
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls;
+            ServicePointManager.ServerCertificateValidationCallback += (sender, cert, chain, sslPolicyErrors) => true;
+        }
 
         public ApiContext()
         {
-            _httpClient = new HttpClient
+            var handler = new HttpClientHandler
             {
-                BaseAddress = new Uri("https://9qgkrmv3-7230.euw.devtunnels.ms/") // твой актуальный URL AttendanceApi
+                ServerCertificateCustomValidationCallback = (message, cert, chain, errors) => true
+            };
+
+            _httpClient = new HttpClient(handler)
+            {
+                BaseAddress = new Uri(BaseUrl),
+                Timeout = TimeSpan.FromSeconds(15)
             };
             _httpClient.DefaultRequestHeaders.Add("X-Tunnel-Skip-AntiPhishing-Page", "true");
         }
 
-        private static readonly HttpClient _client = new HttpClient(new HttpClientHandler
-        {
-            ServerCertificateCustomValidationCallback = (message, cert, chain, errors) => true
-        })
-        {
-            BaseAddress = new Uri("https://localhost:7230/")
-        };
-
-        public static void SetToken(string token)
+        public void SetToken(string token)
         {
             if (!string.IsNullOrEmpty(token))
             {
-                _client.DefaultRequestHeaders.Authorization =
+                _httpClient.DefaultRequestHeaders.Authorization =
                     new AuthenticationHeaderValue("Bearer", token);
             }
         }
 
         public async Task<LoginResponse> LoginAsync(string login, string password)
         {
-            LoginRequest payload = new LoginRequest
+            var payload = new LoginRequest
             {
                 Login = login,
                 Password = password
@@ -62,34 +69,13 @@ namespace AttendanceDesktop.Context
             return await PostAsync<QrGenerateResponse>("api/Attendance/start", payload);
         }
 
-        public async Task<List<AttendanceRow>>GetAttendanceAsync(int idLesson)
-        {
-            HttpResponseMessage response = await _client.GetAsync($"api/Attendance/lesson/{idLesson}");
-            response.EnsureSuccessStatusCode();
-
-            string json = await response.Content.ReadAsStringAsync();
-            return JsonConvert.DeserializeObject<List<AttendanceRow>>(json);
-        }
-
-        private async Task<T> PostAsync<T>(string endpoint, object data)
-        {
-            string json = JsonConvert.SerializeObject(data);
-            StringContent content = new StringContent(json, Encoding.UTF8, "application/json");
-
-            HttpResponseMessage response = await _client.PostAsync(endpoint, content);
-            response.EnsureSuccessStatusCode();
-
-            string responseJson = await response.Content.ReadAsStringAsync();
-            return JsonConvert.DeserializeObject<T>(responseJson);
-        }
-
-        public async Task<List<StudentItemDto>>GetStudentsAsync()
+        public async Task<List<StudentItemDto>> GetStudentsAsync()
         {
             var response = await _httpClient.GetAsync("api/Students");
             response.EnsureSuccessStatusCode();
 
             var json = await response.Content.ReadAsStringAsync();
-            var students = JsonConvert.DeserializeObject<List<StudentItemDto>>(json);
+            var students = JsonConvert.DeserializeObject < List < StudentItemDto>>(json);
             return students ?? new List<StudentItemDto>();
         }
 
@@ -103,15 +89,55 @@ namespace AttendanceDesktop.Context
             }
         }
 
-        public async Task<List<AttendanceRecordDto>>GetLessonAttendanceAsync(int idLesson)
+        public async Task<List<AttendanceRecordDto>> GetLessonAttendanceAsync(int idLesson)
         {
             var response = await _httpClient.GetAsync("api/Attendance/lesson/" + idLesson);
             if (!response.IsSuccessStatusCode)
-                return new List<AttendanceRecordDto>();
+            {
+                string err = await response.Content.ReadAsStringAsync();
+                throw new Exception($"HTTP {(int)response.StatusCode}: {err}");
+            }
 
             var json = await response.Content.ReadAsStringAsync();
-            var records = JsonConvert.DeserializeObject<List<AttendanceRecordDto>>(json);
+            var records = JsonConvert.DeserializeObject < List < AttendanceRecordDto>>(json);
             return records ?? new List<AttendanceRecordDto>();
+        }
+
+        public async Task UpdateExcuseStatusAsync(int idLesson, int idStudent, int? excuseStatus)
+        {
+            var payload = new
+            {
+                idLesson = idLesson,
+                idStudent = idStudent,
+                excuseStatus = excuseStatus
+            };
+
+            string json = JsonConvert.SerializeObject(payload);
+            using (var content = new StringContent(json, Encoding.UTF8, "application/json"))
+            {
+                var request = new HttpRequestMessage(new HttpMethod("PATCH"), "api/Attendance/excuse-status")
+                {
+                    Content = content
+                };
+
+                var response = await _httpClient.SendAsync(request);
+                if (!response.IsSuccessStatusCode)
+                {
+                    string err = await response.Content.ReadAsStringAsync();
+                    throw new Exception($"HTTP {(int)response.StatusCode}: {err}");
+                }
+            }
+        }
+
+        public async Task RecoverStudentAsync(int idLesson, int idStudent)
+        {
+            var payload = new
+            {
+                idLesson = idLesson,
+                idStudent = idStudent
+            };
+
+            await PostAsync<object>("api/Attendance/recover", payload);
         }
 
         public class QrCheckResponse
@@ -137,8 +163,7 @@ namespace AttendanceDesktop.Context
 
             var response = await _httpClient.PostAsync(url, null);
 
-            // 204 NoContent — все присутствующие студенты группы уже проверены
-            if (response.StatusCode == System.Net.HttpStatusCode.NoContent)
+            if (response.StatusCode == HttpStatusCode.NoContent)
                 return null;
 
             if (!response.IsSuccessStatusCode)
@@ -157,6 +182,23 @@ namespace AttendanceDesktop.Context
                 return;
 
             await _httpClient.PostAsync("api/Qr/finish-check/" + token, null);
+        }
+
+        private async Task<T> PostAsync<T>(string endpoint, object data)
+        {
+            string json = JsonConvert.SerializeObject(data);
+            using (var content = new StringContent(json, Encoding.UTF8, "application/json"))
+            {
+                var response = await _httpClient.PostAsync(endpoint, content);
+                if (!response.IsSuccessStatusCode)
+                {
+                    string err = await response.Content.ReadAsStringAsync();
+                    throw new Exception($"HTTP {(int)response.StatusCode}: {err}");
+                }
+
+                string responseJson = await response.Content.ReadAsStringAsync();
+                return JsonConvert.DeserializeObject<T>(responseJson);
+            }
         }
     }
 }
