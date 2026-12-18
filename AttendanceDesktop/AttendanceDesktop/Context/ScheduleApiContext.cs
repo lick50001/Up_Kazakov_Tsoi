@@ -86,7 +86,7 @@ namespace AttendanceDesktop.Context
 
     public class ScheduleApiContext
     {
-        private const string BaseUrl = "https://15f4lggn-7079.eun1.devtunnels.ms/";
+        private const string BaseUrl = "https://wlwm1j9s-7079.euw.devtunnels.ms/";
         private readonly HttpClient _httpClient;
 
         static ScheduleApiContext()
